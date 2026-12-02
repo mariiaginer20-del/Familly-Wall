@@ -173,10 +173,11 @@
     },
     "MealPlan": {
       "title": "MealPlan",
-      "description": "Weekly meal planner slot for a day index (0..13) and meal type, with optional additional dish.",
+      "description": "Weekly meal planner slot anchored by dateKey (YYYY-MM-DD) and meal type, with optional additional dish.",
       "type": "object",
       "properties": {
         "familyId": { "type": "string" },
+        "dateKey": { "type": "string" },
         "dayOfWeekIndex": { "type": "integer" },
         "mealType": { "type": "string", "enum": ["DESAYUNO", "COMIDA", "MERIENDA", "CENA"] },
         "dishName": { "type": "string" },
@@ -313,6 +314,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "name", "emoji", "carbsPer100g", "proteinPer100g", "fatPer100g", "createdByUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "WorkSchedule": {
+      "title": "WorkSchedule",
+      "description": "Alternating weekly shift schedule (Mañana/Tarde) for a family member.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "personName": { "type": "string" },
+        "anchorMondayKey": { "type": "string" },
+        "anchorShift": { "type": "string", "enum": ["M", "T"] },
+        "enabled": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "personName", "anchorMondayKey", "anchorShift", "enabled", "createdByUid", "memberUids", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -379,6 +397,10 @@
     "/families/{familyId}/macroIngredients/{ingredientId}": {
       "schema": { "$ref": "#/entities/MacroIngredient" },
       "description": "Customizable ingredients with carbs, protein, and fat per 100g."
+    },
+    "/families/{familyId}/workSchedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/WorkSchedule" },
+      "description": "Alternating weekly rotating shift schedule (M/T) for calendar display."
     }
   }
 }

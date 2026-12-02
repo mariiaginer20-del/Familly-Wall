@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.model.EventDateUtils
 import com.example.data.model.MacroDominance
 import com.example.data.model.MacroIngredient
 import com.example.data.model.MacroSolver
@@ -8,6 +9,7 @@ import com.example.data.model.MealPlan
 import com.example.data.model.ProductHistoryEntry
 import com.example.data.model.ShoppingItem
 import com.example.data.model.Supermarket
+import com.example.data.model.WorkShiftUtils
 import com.example.data.model.formatReferenceLabel
 import com.example.ui.ShoppingItemDraft
 import org.junit.Assert.assertEquals
@@ -126,5 +128,28 @@ class ExampleUnitTest {
     assertEquals("Pollo con arroz", mealPlan.dishName)
     assertEquals("Ensalada de atún", mealPlan.additionalDishName)
     assertNull(mealPlan.additionalRecipeId)
+  }
+
+  @Test
+  fun workShiftUtils_alternatesMorningAndAfternoonWeeksCorrectly() {
+    // 2026-11-30 is Monday
+    val anchorMondayKey = "2026-11-30"
+    val anchorNoon = EventDateUtils.parseDateKeyNoonMillis(anchorMondayKey)!!
+    val wednesdaySameWeek = EventDateUtils.parseDateKeyNoonMillis("2026-12-02")!!
+    val nextMonday = EventDateUtils.parseDateKeyNoonMillis("2026-12-07")!!
+    val twoWeeksLater = EventDateUtils.parseDateKeyNoonMillis("2026-12-14")!!
+    val prevMonday = EventDateUtils.parseDateKeyNoonMillis("2026-11-23")!!
+
+    assertEquals(anchorMondayKey, EventDateUtils.weekMondayKey(wednesdaySameWeek))
+    assertEquals("M", WorkShiftUtils.shiftForWeekMonday(anchorNoon, anchorMondayKey, "M"))
+    assertEquals("M", WorkShiftUtils.shiftForWeekMonday(wednesdaySameWeek, anchorMondayKey, "M"))
+    assertEquals("T", WorkShiftUtils.shiftForWeekMonday(nextMonday, anchorMondayKey, "M"))
+    assertEquals("M", WorkShiftUtils.shiftForWeekMonday(twoWeeksLater, anchorMondayKey, "M"))
+    assertEquals("T", WorkShiftUtils.shiftForWeekMonday(prevMonday, anchorMondayKey, "M"))
+
+    assertEquals("T", WorkShiftUtils.shiftForWeekMonday(anchorNoon, anchorMondayKey, "T"))
+    assertEquals("M", WorkShiftUtils.shiftForWeekMonday(nextMonday, anchorMondayKey, "T"))
+    assertNull(WorkShiftUtils.shiftForWeekMonday(anchorNoon, "invalid-date", "M"))
+    assertNull(WorkShiftUtils.shiftForWeekMonday(anchorNoon, anchorMondayKey, "X"))
   }
 }

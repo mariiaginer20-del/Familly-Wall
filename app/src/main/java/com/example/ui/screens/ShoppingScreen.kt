@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,11 +26,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Checklist
@@ -37,7 +41,6 @@ import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,11 +54,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -76,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CategoryScope
 import com.example.data.model.CustomList
 import com.example.data.model.CustomListItem
+import com.example.data.model.DefaultCategories
 import com.example.data.model.FamilyMember
 import com.example.data.model.ShoppingItem
 import com.example.data.model.Supermarket
@@ -95,6 +100,15 @@ import com.example.ui.theme.PriorityUrgente
 import com.example.ui.theme.PriorityUrgenteBg
 import com.example.ui.theme.SuccessGreen
 
+private data class ShoppingCategoryGroup(
+    val key: String,
+    val name: String,
+    val emoji: String,
+    val items: List<ShoppingItem>,
+    val checkedCount: Int,
+    val totalCount: Int
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShoppingScreen(
@@ -103,13 +117,17 @@ fun ShoppingScreen(
 ) {
     val items by viewModel.filteredShoppingItems.collectAsStateWithLifecycle()
     val allItems by viewModel.rawShoppingItems.collectAsStateWithLifecycle()
+    val allCategories by viewModel.allCategories.collectAsStateWithLifecycle()
     val selectedSupermarket by viewModel.selectedSupermarketFilter.collectAsStateWithLifecycle()
     val selectedPriority by viewModel.selectedShoppingPriorityFilter.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.shoppingSearchQuery.collectAsStateWithLifecycle()
 
     val customLists by viewModel.customLists.collectAsStateWithLifecycle()
     val customListItems by viewModel.customListItems.collectAsStateWithLifecycle()
     val members by viewModel.allMembers.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.setShoppingSearchQuery("")
+    }
 
     val isBento = LocalDesignStyle.current == AppDesignStyle.NORDIC_BENTO
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -119,6 +137,63 @@ fun ShoppingScreen(
     var showCreateListDialog by remember { mutableStateOf(false) }
     var showCustomItemDialog by remember { mutableStateOf(false) }
     var editingCustomItem by remember { mutableStateOf<CustomListItem?>(null) }
+    var expandedCategoryKeys by remember { mutableStateOf(setOf<String>()) }
+
+    val shoppingCategories = remember(allCategories) {
+        allCategories
+            .filter { it.scope == CategoryScope.SHOPPING.name }
+            .ifEmpty { DefaultCategories.forScope(CategoryScope.SHOPPING) }
+    }
+
+    val categoryGroups = remember(items, shoppingCategories) {
+        val byKey = linkedMapOf<String, MutableList<ShoppingItem>>()
+        items.forEach { item ->
+            val rawCat = item.category.trim().ifBlank { "Despensa" }
+            val matched = shoppingCategories.firstOrNull { it.name.equals(rawCat, ignoreCase = true) }
+            val canonicalName = matched?.name ?: rawCat
+            val key = canonicalName.lowercase()
+            byKey.getOrPut(key) { mutableListOf() }.add(item)
+        }
+
+        val ordered = mutableListOf<ShoppingCategoryGroup>()
+        shoppingCategories.forEach { cat ->
+            val key = cat.name.lowercase()
+            val groupItems = byKey.remove(key) ?: return@forEach
+            val sortedItems = groupItems.sortedWith(
+                compareBy<ShoppingItem> { it.checked }.thenByDescending { it.createdAt?.seconds ?: 0L }
+            )
+            ordered.add(
+                ShoppingCategoryGroup(
+                    key = key,
+                    name = cat.name,
+                    emoji = cat.emoji,
+                    items = sortedItems,
+                    checkedCount = sortedItems.count { it.checked },
+                    totalCount = sortedItems.size
+                )
+            )
+        }
+
+        byKey.entries
+            .sortedBy { it.value.firstOrNull()?.category?.lowercase().orEmpty() }
+            .forEach { (key, groupItems) ->
+                val sortedItems = groupItems.sortedWith(
+                    compareBy<ShoppingItem> { it.checked }.thenByDescending { it.createdAt?.seconds ?: 0L }
+                )
+                val displayName = sortedItems.firstOrNull()?.category?.trim()?.ifBlank { "Despensa" } ?: "Despensa"
+                ordered.add(
+                    ShoppingCategoryGroup(
+                        key = key,
+                        name = displayName,
+                        emoji = "🛒",
+                        items = sortedItems,
+                        checkedCount = sortedItems.count { it.checked },
+                        totalCount = sortedItems.size
+                    )
+                )
+            }
+        ordered
+    }
 
     val activeCustomList = remember(customLists, activeCustomListId) {
         customLists.firstOrNull { it.id == activeCustomListId }
@@ -266,43 +341,6 @@ fun ShoppingScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { viewModel.setShoppingSearchQuery(it) },
-                    placeholder = {
-                        Text(
-                            "Buscar producto o categoría...",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Outlined.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotBlank()) {
-                            IconButton(onClick = { viewModel.setShoppingSearchQuery("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Limpiar búsqueda")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.small,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("shopping_search_input")
-                )
-
                 Spacer(modifier = Modifier.height(10.dp))
 
                 LazyRow(
@@ -382,7 +420,7 @@ fun ShoppingScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                if (items.isEmpty()) {
+                if (categoryGroups.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -414,41 +452,51 @@ fun ShoppingScreen(
                             )
                         }
                     }
-                } else if (isBento) {
+                } else {
+                    if (categoryGroups.size > 1) {
+                        val allExpanded = categoryGroups.all { it.key in expandedCategoryKeys }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Categorías (${categoryGroups.size})",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = if (allExpanded) "Plegar todo" else "Expandir todo",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        expandedCategoryKeys = if (allExpanded) {
+                                            emptySet()
+                                        } else {
+                                            categoryGroups.map { it.key }.toSet()
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("shopping_toggle_all_categories")
+                            )
+                        }
+                    }
+
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
                         contentPadding = PaddingValues(bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isBento) 10.dp else 8.dp)
                     ) {
-                        items(items, key = { it.id }) { item ->
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            ) {
-                                ShoppingItemRow(
-                                    item = item,
-                                    isDark = isDark,
-                                    onToggle = { viewModel.toggleShoppingItemChecked(item) },
-                                    onEdit = { viewModel.startEditingShoppingItem(item) },
-                                    onQtyChange = { delta ->
-                                        viewModel.updateShoppingItemQuantity(item, item.quantity + delta)
-                                    },
-                                    onDelete = { viewModel.deleteShoppingItem(item) }
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    ) {
-                        item {
+                        items(categoryGroups, key = { it.key }) { group ->
+                            val isExpanded = group.key in expandedCategoryKeys
+                            val allDone = group.checkedCount == group.totalCount && group.totalCount > 0
+
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = MaterialTheme.shapes.medium,
@@ -456,29 +504,90 @@ fun ShoppingScreen(
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Column {
-                                    items.forEachIndexed { index, item ->
-                                        ShoppingItemRow(
-                                            item = item,
-                                            isDark = isDark,
-                                            onToggle = { viewModel.toggleShoppingItemChecked(item) },
-                                            onEdit = { viewModel.startEditingShoppingItem(item) },
-                                            onQtyChange = { delta ->
-                                                viewModel.updateShoppingItemQuantity(item, item.quantity + delta)
-                                            },
-                                            onDelete = { viewModel.deleteShoppingItem(item) }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 52.dp)
+                                            .clickable {
+                                                expandedCategoryKeys = if (isExpanded) {
+                                                    expandedCategoryKeys - group.key
+                                                } else {
+                                                    expandedCategoryKeys + group.key
+                                                }
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                                            .testTag("shopping_category_header_${group.key}"),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = group.emoji,
+                                                fontSize = 18.sp
+                                            )
+                                            Spacer(modifier = Modifier.width(10.dp))
+                                            Text(
+                                                text = group.name,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (allDone) {
+                                                    SuccessGreen.copy(alpha = if (isDark) 0.25f else 0.14f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = "${group.checkedCount}/${group.totalCount}",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (allDone) SuccessGreen else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                        .testTag("shopping_category_count_${group.key}")
+                                                )
+                                            }
+                                        }
+
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = if (isExpanded) "Plegar ${group.name}" else "Desplegar ${group.name}",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        if (index < items.lastIndex) {
+                                    }
+
+                                    AnimatedVisibility(visible = isExpanded) {
+                                        Column {
                                             HorizontalDivider(
-                                                modifier = Modifier.padding(horizontal = 16.dp),
                                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                                             )
+                                            group.items.forEachIndexed { index, item ->
+                                                ShoppingItemRow(
+                                                    item = item,
+                                                    isDark = isDark,
+                                                    onToggle = { viewModel.toggleShoppingItemChecked(item) },
+                                                    onEdit = { viewModel.startEditingShoppingItem(item) },
+                                                    onQtyChange = { delta ->
+                                                        viewModel.updateShoppingItemQuantity(item, item.quantity + delta)
+                                                    },
+                                                    onDelete = { viewModel.deleteShoppingItem(item) }
+                                                )
+                                                if (index < group.items.lastIndex) {
+                                                    HorizontalDivider(
+                                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                        item {
-                            Spacer(modifier = Modifier.height(92.dp))
                         }
                     }
                 }
@@ -1173,6 +1282,7 @@ private fun CreateCustomListDialog(
                     onValueChange = { title = it },
                     label = { Text("Nombre (ej: Maleta, Farmacia, Bricolaje)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("new_custom_list_title_input")
@@ -1261,6 +1371,7 @@ private fun AddCustomListItemDialog(
                     onValueChange = { title = it },
                     label = { Text("Elemento") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("custom_item_title_input")
@@ -1270,6 +1381,7 @@ private fun AddCustomListItemDialog(
                     onValueChange = { quantity = it },
                     label = { Text("Cantidad (opcional, ej: 2 uds, 1 caja)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -1278,6 +1390,7 @@ private fun AddCustomListItemDialog(
                     label = { Text("Notas") },
                     singleLine = false,
                     maxLines = 2,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (members.isNotEmpty()) {

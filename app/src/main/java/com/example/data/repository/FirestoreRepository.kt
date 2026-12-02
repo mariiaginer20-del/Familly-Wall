@@ -23,6 +23,7 @@ import com.example.data.model.Recipe
 import com.example.data.model.RecipeFormatters
 import com.example.data.model.ShoppingItem
 import com.example.data.model.UserProfile
+import com.example.data.model.WorkSchedule
 import com.example.data.model.effectiveCarbsPerRef
 import com.example.data.model.effectiveFatPerRef
 import com.example.data.model.effectiveProteinPerRef
@@ -516,7 +517,8 @@ class FirestoreRepository(
             "productHistory",
             "petCare",
             "macroTargets",
-            "macroIngredients"
+            "macroIngredients",
+            "workSchedules"
         )
         try {
             val refsToUpdate = mutableListOf<DocumentReference>()
@@ -1181,13 +1183,16 @@ class FirestoreRepository(
         familyId: String,
         memberUids: List<String>,
         dayOfWeekIndex: Int,
+        dateKey: String,
         mealType: String,
         dishName: String,
         recipeId: String?,
         additionalDishName: String = "",
         additionalRecipeId: String? = null
     ): Result<Unit> {
-        val docId = "slot_${dayOfWeekIndex}_$mealType"
+        val cleanDateKey = dateKey.trim().take(10)
+        val hasValidDateKey = cleanDateKey.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
+        val docId = if (hasValidDateKey) "slot_${cleanDateKey}_$mealType" else "slot_${dayOfWeekIndex}_$mealType"
         val docRef = db.collection("families").document(familyId).collection("mealPlans").document(docId)
         return try {
             val uid = requireUserId()
@@ -1209,6 +1214,9 @@ class FirestoreRepository(
                         "notes" to "",
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
+                    if (hasValidDateKey) {
+                        updates["dateKey"] = cleanDateKey
+                    }
                     if (!recipeId.isNullOrBlank() && trimmed.isNotBlank()) {
                         updates["recipeId"] = recipeId
                     } else {
@@ -1233,6 +1241,9 @@ class FirestoreRepository(
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
+                    if (hasValidDateKey) {
+                        payload["dateKey"] = cleanDateKey
+                    }
                     if (!recipeId.isNullOrBlank() && trimmed.isNotBlank()) {
                         payload["recipeId"] = recipeId
                     }
@@ -1247,6 +1258,29 @@ class FirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteExpiredMealPlans(familyId: String, expiredPlans: List<MealPlan>): Result<Unit> {
+        val validExpired = expiredPlans.filter { it.id.isNotBlank() }
+        if (validExpired.isEmpty()) return Result.success(Unit)
+        return try {
+            requireUserId()
+            validExpired.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { plan ->
+                    batch.delete(
+                        db.collection("families").document(familyId).collection("mealPlans").document(plan.id)
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "families/$familyId/mealPlans")
             Result.failure(e)
         }
     }
@@ -1877,6 +1911,64 @@ class FirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- WORK SCHEDULES (JOSE SHIFT M / T) ---
+
+    fun observeWorkSchedules(familyId: String): Flow<List<WorkSchedule>> =
+        observeCollection(familyId, "workSchedules", WorkSchedule::class.java)
+
+    suspend fun saveWorkSchedule(
+        familyId: String,
+        memberUids: List<String>,
+        scheduleId: String = "jose_shift",
+        personName: String = "Jose",
+        anchorMondayKey: String,
+        anchorShift: String,
+        enabled: Boolean
+    ): Result<Unit> {
+        val docRef = db.collection("families").document(familyId).collection("workSchedules").document(scheduleId)
+        return try {
+            val uid = requireUserId()
+            val cleanName = personName.trim().ifBlank { "Jose" }.take(40)
+            val cleanShift = if (anchorShift.equals("T", ignoreCase = true)) "T" else "M"
+            val cleanAnchor = anchorMondayKey.trim().take(10)
+            require(cleanAnchor.matches(Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))) {
+                "Fecha de referencia inválida."
+            }
+            val snap = docRef.get().await()
+            if (snap.exists()) {
+                docRef.update(
+                    mapOf(
+                        "personName" to cleanName,
+                        "anchorMondayKey" to cleanAnchor,
+                        "anchorShift" to cleanShift,
+                        "enabled" to enabled,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                docRef.set(
+                    mapOf(
+                        "familyId" to familyId,
+                        "personName" to cleanName,
+                        "anchorMondayKey" to cleanAnchor,
+                        "anchorShift" to cleanShift,
+                        "enabled" to enabled,
+                        "createdByUid" to uid,
+                        "memberUids" to memberUids,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
             Result.failure(e)
         }
     }

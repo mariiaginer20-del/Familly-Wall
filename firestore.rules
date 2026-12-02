@@ -161,6 +161,7 @@ service cloud.firestore {
 
     function isValidMealPlan(data) {
       return isValidId(data.familyId) &&
+             (!('dateKey' in data) || (data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
              data.dayOfWeekIndex is int && data.dayOfWeekIndex >= 0 && data.dayOfWeekIndex <= 13 &&
              data.mealType in ['DESAYUNO', 'COMIDA', 'MERIENDA', 'CENA'] &&
              data.dishName is string && data.dishName.size() <= 120 &&
@@ -250,6 +251,16 @@ service cloud.firestore {
              (!data.keys().hasAny(['carbsPerRef']) || (data.carbsPerRef is number && data.carbsPerRef >= 0 && data.carbsPerRef <= 5000)) &&
              (!data.keys().hasAny(['proteinPerRef']) || (data.proteinPerRef is number && data.proteinPerRef >= 0 && data.proteinPerRef <= 5000)) &&
              (!data.keys().hasAny(['fatPerRef']) || (data.fatPerRef is number && data.fatPerRef >= 0 && data.fatPerRef <= 5000)) &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidUidList(data.memberUids);
+    }
+
+    function isValidWorkSchedule(data) {
+      return isValidId(data.familyId) &&
+             data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 40 &&
+             data.anchorMondayKey is string && data.anchorMondayKey.size() == 10 && data.anchorMondayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.anchorShift in ['M', 'T'] &&
+             data.enabled is bool &&
              data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
              isValidUidList(data.memberUids);
     }
@@ -556,7 +567,7 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
                          isValidId(mealPlanId) &&
                          incoming().keys().hasAll(['familyId', 'dayOfWeekIndex', 'mealType', 'dishName', 'notes', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['familyId', 'dayOfWeekIndex', 'mealType', 'dishName', 'recipeId', 'additionalDishName', 'additionalRecipeId', 'notes', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'dateKey', 'dayOfWeekIndex', 'mealType', 'dishName', 'recipeId', 'additionalDishName', 'additionalRecipeId', 'notes', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().familyId == familyId &&
                          incoming().createdByUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
@@ -574,7 +585,7 @@ service cloud.firestore {
                          isValidTimestamp(incoming().updatedAt) &&
                          isFamilyMemberDoc(familyId) && (
                            (incoming().memberUids == existing().memberUids &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['dayOfWeekIndex', 'mealType', 'dishName', 'recipeId', 'additionalDishName', 'additionalRecipeId', 'notes', 'updatedAt'])) ||
+                            incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'dayOfWeekIndex', 'mealType', 'dishName', 'recipeId', 'additionalDishName', 'additionalRecipeId', 'notes', 'updatedAt'])) ||
                            (incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
                          );
@@ -780,6 +791,39 @@ service cloud.firestore {
                          );
 
         allow delete: if isSignedIn() && isValidId(ingredientId) && isFamilyMemberDoc(familyId);
+      }
+
+      match /workSchedules/{scheduleId} {
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        allow get: if isSignedIn() && isValidId(scheduleId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(scheduleId) &&
+                         incoming().keys().hasAll(['familyId', 'personName', 'anchorMondayKey', 'anchorShift', 'enabled', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'personName', 'anchorMondayKey', 'anchorShift', 'enabled', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().familyId == familyId &&
+                         incoming().createdByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidWorkSchedule(incoming()) &&
+                         isFamilyMemberAfter(familyId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(scheduleId) &&
+                         isValidWorkSchedule(incoming()) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().createdByUid == existing().createdByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isFamilyMemberDoc(familyId) && (
+                           (incoming().memberUids == existing().memberUids &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['personName', 'anchorMondayKey', 'anchorShift', 'enabled', 'updatedAt'])) ||
+                           (incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if isSignedIn() && isValidId(scheduleId) && isFamilyMemberDoc(familyId);
       }
     }
   }

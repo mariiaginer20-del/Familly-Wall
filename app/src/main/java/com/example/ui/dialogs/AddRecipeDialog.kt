@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CategoryScope
@@ -142,6 +144,7 @@ fun AddRecipeDialog(
                     onValueChange = { title = it },
                     label = { Text("Nombre de la receta (ej: Arroz al horno)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("recipe_title_input")
@@ -299,6 +302,7 @@ fun AddRecipeDialog(
                                         label = { Text("Ingrediente ${idx + 1}") },
                                         placeholder = { Text("ej: Arroz, Leche...") },
                                         singleLine = true,
+                                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("recipe_ing_name_$idx")
@@ -421,6 +425,7 @@ fun AddRecipeDialog(
                                 label = { Text("Paso ${idx + 1}") },
                                 singleLine = false,
                                 maxLines = 3,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("recipe_step_input_$idx")

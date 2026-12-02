@@ -380,7 +380,7 @@ fun MainApp(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             FamilyHeader(
-                familyName = family?.name ?: "Family Wall",
+                familyName = family?.name ?: "Villa Paella",
                 inviteCode = family?.inviteCode,
                 members = members,
                 selectedMember = selectedMember,
@@ -414,7 +414,7 @@ fun MainApp(
                         }
                     } else {
                         viewModel.notificationManager.showReminderNotification(
-                            title = "Family Wall",
+                            title = "Villa Paella",
                             message = "No hay eventos urgentes pendientes para hoy."
                         )
                         coroutineScope.launch {

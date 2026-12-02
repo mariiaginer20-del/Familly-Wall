@@ -114,7 +114,7 @@ fun FamilyHeader(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = familyName.ifBlank { "Family Wall" },
+                    text = familyName.ifBlank { "Villa Paella" },
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,

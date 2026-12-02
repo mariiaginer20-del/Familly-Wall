@@ -381,11 +381,12 @@ test("Shopping items, tasks, custom lists, calendar events, meal plans, recipes 
     })
   );
 
-  const mealPlanRef = aliceDb.collection("families").doc("fam_1").collection("mealPlans").doc("slot_12_CENA");
+  const mealPlanRef = aliceDb.collection("families").doc("fam_1").collection("mealPlans").doc("slot_2026-12-02_CENA");
   await assertSucceeds(
     mealPlanRef.set({
       familyId: "fam_1",
-      dayOfWeekIndex: 12,
+      dateKey: "2026-12-02",
+      dayOfWeekIndex: 2,
       mealType: "CENA",
       dishName: "Salmón al horno",
       additionalDishName: "Ensalada de pollo",
@@ -403,6 +404,22 @@ test("Shopping items, tasks, custom lists, calendar events, meal plans, recipes 
       updatedAt: past(),
     })
   );
+
+  const scheduleRef = aliceDb.collection("families").doc("fam_1").collection("workSchedules").doc("jose_shift");
+  await assertSucceeds(
+    scheduleRef.set({
+      familyId: "fam_1",
+      personName: "Jose",
+      anchorMondayKey: "2026-11-30",
+      anchorShift: "M",
+      enabled: true,
+      createdByUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(scheduleRef.update({ anchorShift: "T", updatedAt: past() }));
 
   await assertSucceeds(
     aliceDb.collection("families").doc("fam_1").collection("recipes").doc("rec_1").set({

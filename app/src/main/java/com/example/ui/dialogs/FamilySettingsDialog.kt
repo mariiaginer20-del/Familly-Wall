@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.FamilyMember
@@ -166,7 +168,7 @@ fun FamilySettingsDialog(
                                                 type = "text/plain"
                                                 putExtra(
                                                     Intent.EXTRA_TEXT,
-                                                    "Únete a nuestra unidad familiar '${family.name}' en Family Wall con el código: ${family.inviteCode}"
+                                                    "Únete a nuestra unidad familiar '${family.name}' en Villa Paella con el código: ${family.inviteCode}"
                                                 )
                                             }
                                             context.startActivity(Intent.createChooser(sendIntent, "Compartir código familiar"))
@@ -381,6 +383,7 @@ fun FamilySettingsDialog(
                                     onValueChange = { newMemberName = it },
                                     label = { Text("Nombre (ej: Lucas, Abuela)") },
                                     singleLine = true,
+                                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

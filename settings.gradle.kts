@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Family Wall"
+rootProject.name = "Villa Paella"
 
 include(":app")

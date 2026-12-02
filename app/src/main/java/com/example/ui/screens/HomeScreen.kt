@@ -98,10 +98,7 @@ fun HomeScreen(
     val urgentShopping = pendingShopping.filter { it.priority == "URGENTE" || it.priority == "CLUB" }
     val nextEvent = events.firstOrNull()
 
-    val calendar = Calendar.getInstance()
-    val dayOfWeekSundayBased = calendar.get(Calendar.DAY_OF_WEEK)
-    val dayOfWeekMondayBased = if (dayOfWeekSundayBased == Calendar.SUNDAY) 6 else dayOfWeekSundayBased - 2
-    val todayMeals = meals.filter { it.dayOfWeekIndex == dayOfWeekMondayBased }
+    val todayMeals = meals.filter { it.dateKey == todayDateKey }
 
     val dateFormatted = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "ES")).format(Date())
         .replaceFirstChar { it.uppercase() }

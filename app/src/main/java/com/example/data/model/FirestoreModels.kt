@@ -154,6 +154,7 @@ data class FamilyTask(
 data class MealPlan(
     @DocumentId val id: String = "",
     val familyId: String = "",
+    val dateKey: String = "",
     val dayOfWeekIndex: Int = 0,
     val mealType: String = "COMIDA",
     val dishName: String = "",
@@ -272,6 +273,21 @@ data class MacroIngredient(
     val carbsPerRef: Double? = null,
     val proteinPerRef: Double? = null,
     val fatPerRef: Double? = null,
+    val createdByUid: String = "",
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class WorkSchedule(
+    @DocumentId val id: String = "",
+    val familyId: String = "",
+    val personName: String = "Jose",
+    val anchorMondayKey: String = "",
+    val anchorShift: String = "M", // "M" = Mañana, "T" = Tarde
+    val enabled: Boolean = true,
     val createdByUid: String = "",
     val memberUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,

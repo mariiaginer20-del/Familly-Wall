@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -64,12 +65,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CategoryScope
+import com.example.data.model.EventDateUtils
 import com.example.data.model.MealPlan
 import com.example.data.model.MealType
 import com.example.data.model.Recipe
@@ -85,6 +88,7 @@ private data class PlannerDayInfo(
     val dayName: String,
     val shortName: String,
     val dateLabel: String,
+    val dateKey: String,
     val isToday: Boolean,
     val weekIndex: Int
 )
@@ -101,7 +105,8 @@ fun MealsScreen(
     val recipes by viewModel.allRecipes.collectAsStateWithLifecycle()
     val allCategories by viewModel.allCategories.collectAsStateWithLifecycle()
 
-    val plannerDays = remember {
+    val currentDayKey = EventDateUtils.dateKeyString(System.currentTimeMillis())
+    val plannerDays = remember(currentDayKey) {
         val dayNames = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
         val shortNames = listOf("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
         val todayCal = Calendar.getInstance()
@@ -118,6 +123,7 @@ fun MealsScreen(
                 dayName = dayNames[idx % 7],
                 shortName = shortNames[idx % 7],
                 dateLabel = sdf.format(cal.time),
+                dateKey = EventDateUtils.dateKeyString(cal.timeInMillis),
                 isToday = idx == todayOffset,
                 weekIndex = idx / 7
             )
@@ -456,7 +462,7 @@ fun MealsScreen(
                                 )
                             }
                             items(week1Days, key = { it.index }) { dayInfo ->
-                                val dayMeals = mealPlans.filter { it.dayOfWeekIndex == dayInfo.index }
+                                val dayMeals = mealPlans.filter { it.dateKey == dayInfo.dateKey }
                                 WeeklyDayCard(
                                     dayName = "${dayInfo.dayName} · ${dayInfo.dateLabel}",
                                     isToday = dayInfo.isToday,
@@ -481,7 +487,7 @@ fun MealsScreen(
                                 )
                             }
                             items(week2Days, key = { it.index }) { dayInfo ->
-                                val dayMeals = mealPlans.filter { it.dayOfWeekIndex == dayInfo.index }
+                                val dayMeals = mealPlans.filter { it.dateKey == dayInfo.dateKey }
                                 WeeklyDayCard(
                                     dayName = "${dayInfo.dayName} · ${dayInfo.dateLabel}",
                                     isToday = dayInfo.isToday,
@@ -529,7 +535,7 @@ fun MealsScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     val selectedDayInfo = plannerDays.getOrNull(selectedDayIndex) ?: plannerDays.first()
-                    val dayMeals = mealPlans.filter { it.dayOfWeekIndex == selectedDayInfo.index }
+                    val dayMeals = mealPlans.filter { it.dateKey == selectedDayInfo.dateKey }
 
                     LazyColumn(
                         modifier = Modifier
@@ -607,6 +613,7 @@ fun MealsScreen(
                         }
                     },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     shape = MaterialTheme.shapes.small,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -743,6 +750,7 @@ fun MealsScreen(
                         label = { Text("Plato o menú principal") },
                         placeholder = { Text("ej: Lentejas, Salmón al horno...") },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         trailingIcon = {
                             if (editingDishName.isNotBlank()) {
                                 IconButton(onClick = {
@@ -770,6 +778,7 @@ fun MealsScreen(
                             label = { Text("Plato adicional (2ª opción)") },
                             placeholder = { Text("ej: Otra comida si coméis distinto...") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             trailingIcon = {
                                 IconButton(onClick = {
                                     editingAdditionalDishName = ""
@@ -876,8 +885,12 @@ fun MealsScreen(
                     onClick = {
                         val cleanMain = editingDishName.trim()
                         val cleanExtra = editingAdditionalDishName.trim()
+                        val targetDateKey = dayInfo?.dateKey ?: EventDateUtils.dateKeyString(
+                            EventDateUtils.weekMondayMillis() + dayIdx * 86_400_000L
+                        )
                         viewModel.updateMealPlanSlot(
                             dayIndex = dayIdx,
+                            dateKey = targetDateKey,
                             mealType = mType,
                             dishName = cleanMain,
                             recipeId = if (cleanMain.isNotBlank()) editingLinkedRecipeId else null,
@@ -1220,14 +1233,18 @@ fun MealsScreen(
             confirmButton = {
                 val chosenDay = plannerDays.getOrNull(targetDayIdx)
                 val dayDesc = if (chosenDay != null) "${chosenDay.dayName} ${chosenDay.dateLabel}" else "día"
+                val targetDateKey = chosenDay?.dateKey ?: EventDateUtils.dateKeyString(
+                    EventDateUtils.weekMondayMillis() + targetDayIdx * 86_400_000L
+                )
                 Button(
                     onClick = {
                         val existingPlan = mealPlans.firstOrNull {
-                            it.dayOfWeekIndex == targetDayIdx && it.mealType == targetMealType.name
+                            it.dateKey == targetDateKey && it.mealType == targetMealType.name
                         }
                         if (assignAsAdditional) {
                             viewModel.updateMealPlanSlot(
                                 dayIndex = targetDayIdx,
+                                dateKey = targetDateKey,
                                 mealType = targetMealType,
                                 dishName = existingPlan?.dishName.orEmpty(),
                                 recipeId = existingPlan?.recipeId,
@@ -1238,6 +1255,7 @@ fun MealsScreen(
                         } else {
                             viewModel.updateMealPlanSlot(
                                 dayIndex = targetDayIdx,
+                                dateKey = targetDateKey,
                                 mealType = targetMealType,
                                 dishName = r.title,
                                 recipeId = r.id,

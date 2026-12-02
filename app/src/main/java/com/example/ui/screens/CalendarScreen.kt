@@ -31,13 +31,20 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +68,8 @@ import com.example.data.model.EventCategory
 import com.example.data.model.EventDateUtils
 import com.example.data.model.EventReminderOptions
 import com.example.data.model.FamilyCategory
+import com.example.data.model.WorkSchedule
+import com.example.data.model.WorkShiftUtils
 import com.example.data.model.coversDayKey
 import com.example.data.model.formatSpanSummary
 import com.example.data.model.resolvedReminders
@@ -83,13 +93,17 @@ fun CalendarScreen(
     }
     val selectedMember by viewModel.selectedMemberFilter.collectAsStateWithLifecycle()
     val selectedDateMillis by viewModel.selectedCalendarDateMillis.collectAsStateWithLifecycle()
+    val joseShiftSchedule by viewModel.joseShiftSchedule.collectAsStateWithLifecycle()
+    val appearance by viewModel.appearanceSettings.collectAsStateWithLifecycle()
 
     val isBento = LocalDesignStyle.current == AppDesignStyle.NORDIC_BENTO
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val initialCal = remember { Calendar.getInstance() }
     var displayedYear by remember { mutableIntStateOf(initialCal.get(Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(initialCal.get(Calendar.MONTH)) }
     var showAllEvents by remember { mutableStateOf(false) }
+    var showJoseShiftDialog by remember { mutableStateOf(false) }
 
     val todayKey = remember { EventDateUtils.dayKey(System.currentTimeMillis()) }
     val selectedDayKey = remember(selectedDateMillis) { EventDateUtils.dayKey(selectedDateMillis) }
@@ -300,8 +314,101 @@ fun CalendarScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        // Weekday headers (L M X J V S D)
-                        Row(modifier = Modifier.fillMaxWidth()) {
+                        // Jose shift bar: quick configure & 1-tap M/T visibility toggle
+                        val isShiftConfigured = joseShiftSchedule?.enabled == true
+                        val showShiftColumn = isShiftConfigured && appearance.showJoseShiftInCalendar
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isShiftConfigured) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showJoseShiftDialog = true }
+                                    .testTag("calendar_jose_shift_config_button")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Schedule,
+                                        contentDescription = null,
+                                        tint = if (isShiftConfigured) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isShiftConfigured) "Turno Jose (M/T)" else "Configurar turno Jose",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isShiftConfigured) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            if (isShiftConfigured) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (showShiftColumn) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            viewModel.setShowJoseShiftInCalendar(!appearance.showJoseShiftInCalendar)
+                                        }
+                                        .testTag("calendar_jose_shift_toggle_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showShiftColumn) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                            contentDescription = if (showShiftColumn) "Ocultar M/T" else "Mostrar M/T",
+                                            tint = if (showShiftColumn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text(
+                                            text = if (showShiftColumn) "M/T visible" else "M/T oculto",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (showShiftColumn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Weekday headers (optional J + L M X J V S D)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (showShiftColumn) {
+                                Box(
+                                    modifier = Modifier.width(26.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "J",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
                             listOf("L", "M", "X", "J", "V", "S", "D").forEach { dow ->
                                 Text(
                                     text = dow,
@@ -320,8 +427,58 @@ fun CalendarScreen(
                             calendarCells.forEach { week ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    if (showShiftColumn) {
+                                        val firstCellMillis = week.firstNotNullOfOrNull { it.second }
+                                        val shift = if (firstCellMillis != null && joseShiftSchedule != null) {
+                                            WorkShiftUtils.shiftForWeekMonday(
+                                                weekMondayMillis = firstCellMillis,
+                                                anchorMondayKey = joseShiftSchedule!!.anchorMondayKey,
+                                                anchorShift = joseShiftSchedule!!.anchorShift
+                                            )
+                                        } else null
+                                        Box(
+                                            modifier = Modifier
+                                                .width(26.dp)
+                                                .height(48.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { showJoseShiftDialog = true }
+                                                .testTag("jose_shift_week_badge_${shift ?: "none"}"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (shift != null) {
+                                                val isMorning = shift == "M"
+                                                val badgeBg = when {
+                                                    isMorning && isDark -> Color(0xFF92400E).copy(alpha = 0.55f)
+                                                    isMorning -> Color(0xFFFEF3C7)
+                                                    isDark -> Color(0xFF3730A3).copy(alpha = 0.55f)
+                                                    else -> Color(0xFFE0E7FF)
+                                                }
+                                                val badgeFg = when {
+                                                    isMorning && isDark -> Color(0xFFFCD34D)
+                                                    isMorning -> Color(0xFFB45309)
+                                                    isDark -> Color(0xFFA5B4FC)
+                                                    else -> Color(0xFF3730A3)
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(7.dp),
+                                                    color = badgeBg
+                                                ) {
+                                                    Text(
+                                                        text = shift,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            fontSize = 11.sp
+                                                        ),
+                                                        color = badgeFg,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                     week.forEach { (dayNum, cellMillis) ->
                                         if (dayNum == null || cellMillis == null) {
                                             Box(
@@ -500,6 +657,181 @@ fun CalendarScreen(
                 .testTag("add_event_fab")
         )
     }
+
+    if (showJoseShiftDialog) {
+        JoseShiftConfigDialog(
+            initialSchedule = joseShiftSchedule,
+            selectedDateMillis = selectedDateMillis,
+            onDismiss = { showJoseShiftDialog = false },
+            onSave = { anchorMondayKey, anchorShift, enabled ->
+                viewModel.saveJoseShiftSchedule(
+                    anchorMondayKey = anchorMondayKey,
+                    anchorShift = anchorShift,
+                    enabled = enabled
+                )
+                showJoseShiftDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun JoseShiftConfigDialog(
+    initialSchedule: WorkSchedule?,
+    selectedDateMillis: Long,
+    onDismiss: () -> Unit,
+    onSave: (anchorMondayKey: String, anchorShift: String, enabled: Boolean) -> Unit
+) {
+    val currentMondayKey = remember { EventDateUtils.weekMondayKey(System.currentTimeMillis()) }
+    val selectedDayMondayKey = remember(selectedDateMillis) { EventDateUtils.weekMondayKey(selectedDateMillis) }
+
+    val defaultAnchorKey = remember(initialSchedule, currentMondayKey) {
+        initialSchedule?.anchorMondayKey?.takeIf {
+            EventDateUtils.parseDateKeyNoonMillis(it) != null
+        } ?: currentMondayKey
+    }
+    var enabled by remember(initialSchedule) { mutableStateOf(initialSchedule?.enabled ?: true) }
+    var anchorMondayKey by remember(defaultAnchorKey) { mutableStateOf(defaultAnchorKey) }
+    var anchorShift by remember(initialSchedule) {
+        mutableStateOf(
+            if (initialSchedule?.anchorShift.equals("T", ignoreCase = true)) "T" else "M"
+        )
+    }
+
+    val formatMondayLabel: (String) -> String = { mondayKey ->
+        val millis = EventDateUtils.parseDateKeyNoonMillis(mondayKey) ?: System.currentTimeMillis()
+        "Lun " + SimpleDateFormat("d MMM", Locale("es", "ES")).format(Date(millis))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Schedule,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Horario de Jose (M / T)",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Alterna automáticamente 1 semana de Mañana (M) y 1 semana de Tarde (T) al inicio de cada semana en la agenda.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Activar rotación semanal",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { enabled = it },
+                        modifier = Modifier.testTag("jose_shift_enabled_switch")
+                    )
+                }
+
+                if (enabled) {
+                    Text(
+                        text = "Semana de referencia",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    val weekOptions = buildList {
+                        add(currentMondayKey to "Semana actual (${formatMondayLabel(currentMondayKey)})")
+                        if (selectedDayMondayKey != currentMondayKey) {
+                            add(selectedDayMondayKey to "Semana elegida (${formatMondayLabel(selectedDayMondayKey)})")
+                        }
+                        if (defaultAnchorKey != currentMondayKey && defaultAnchorKey != selectedDayMondayKey) {
+                            add(defaultAnchorKey to "Guardada (${formatMondayLabel(defaultAnchorKey)})")
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        weekOptions.forEach { (key, label) ->
+                            val picked = anchorMondayKey == key
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                border = if (picked) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { anchorMondayKey = key }
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium
+                                    ),
+                                    color = if (picked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Turno en esa semana (${formatMondayLabel(anchorMondayKey)})",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("M" to "☀️ M · Mañana", "T" to "🌙 T · Tarde").forEach { (code, label) ->
+                            val picked = anchorShift == code
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { anchorShift = code }
+                                    .testTag("jose_shift_pick_$code")
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(anchorMondayKey, anchorShift, enabled) },
+                modifier = Modifier.testTag("jose_shift_save_button")
+            ) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
 }
 
 @Composable

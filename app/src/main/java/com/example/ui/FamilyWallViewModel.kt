@@ -7,6 +7,7 @@ import com.example.data.model.CalendarEvent
 import com.example.data.model.CategoryScope
 import com.example.data.model.CustomList
 import com.example.data.model.CustomListItem
+import com.example.data.model.EventDateUtils
 import com.example.data.model.FamilyCategory
 import com.example.data.model.FamilyMember
 import com.example.data.model.FamilyTask
@@ -23,6 +24,7 @@ import com.example.data.model.ShoppingItem
 import com.example.data.model.Supermarket
 import com.example.data.model.TaskPriority
 import com.example.data.model.UserProfile
+import com.example.data.model.WorkSchedule
 import com.example.data.model.resolvedReminders
 import com.example.data.preferences.AppDesignStyle
 import com.example.data.preferences.AppearanceSettings
@@ -196,6 +198,10 @@ class FamilyWallViewModel(
         viewModelScope.launch { themePreferences.setDarkMode(mode) }
     }
 
+    fun setShowJoseShiftInCalendar(show: Boolean) {
+        viewModelScope.launch { themePreferences.setShowJoseShiftInCalendar(show) }
+    }
+
     // Snackbar Events
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
@@ -222,6 +228,7 @@ class FamilyWallViewModel(
     private var lastSyncedSignature: String? = null
     private var lastCategorySeededFamilyId: String? = null
     private var lastMacroSeededFamilyId: String? = null
+    private var lastCleanedExpiredMealPlanSignature: String? = null
     private var lastScheduledEventSignatures: Map<String, String> = emptyMap()
     private var lastScheduledTaskSignatures: Map<String, String> = emptyMap()
 
@@ -360,6 +367,37 @@ class FamilyWallViewModel(
                         throw e
                     } catch (t: Throwable) {
                         Log.w(TAG, "Failed syncing task reminders", t)
+                    }
+                }
+        }
+
+        // Auto-clean past-week or legacy un-dated meal plans when a new week begins
+        viewModelScope.launch {
+            combine(familyUnitState, allMealPlans) { familyState, meals ->
+                (familyState as? UiState.Success)?.data to meals
+            }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    Log.w(TAG, "Error observing meal plans for cleanup", error)
+                }
+                .collect { (family, meals) ->
+                    try {
+                        if (family == null || meals.isEmpty()) return@collect
+                        val currentMondayKey = EventDateUtils.weekMondayKey()
+                        val expired = meals.filter {
+                            it.id.isNotBlank() && (it.dateKey.isBlank() || it.dateKey < currentMondayKey)
+                        }
+                        if (expired.isNotEmpty()) {
+                            val sig = "${family.id}:$currentMondayKey:${expired.map { it.id }.sorted().joinToString(",")}"
+                            if (sig != lastCleanedExpiredMealPlanSignature) {
+                                lastCleanedExpiredMealPlanSignature = sig
+                                repository.deleteExpiredMealPlans(family.id, expired)
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Failed cleaning expired meal plans", t)
                     }
                 }
         }
@@ -599,6 +637,11 @@ class FamilyWallViewModel(
         observeFamilySubcollection("ingredientes de macros") { repository.observeMacroIngredients(it) }
             .map { list -> list.sortedBy { it.name.lowercase() } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
+    val joseShiftSchedule: StateFlow<WorkSchedule?> =
+        observeFamilySubcollection("horario de trabajo") { repository.observeWorkSchedules(it) }
+            .map { entries -> entries.firstOrNull { it.id == "jose_shift" } ?: entries.firstOrNull() }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
     private fun currentFamily(): FamilyUnit? = (familyUnitState.value as? UiState.Success)?.data
     private fun currentMemberDisplayName(): String {
@@ -956,6 +999,7 @@ class FamilyWallViewModel(
 
     fun updateMealPlanSlot(
         dayIndex: Int,
+        dateKey: String,
         mealType: MealType,
         dishName: String,
         recipeId: String? = null,
@@ -968,6 +1012,7 @@ class FamilyWallViewModel(
                 familyId = fam.id,
                 memberUids = fam.memberUids,
                 dayOfWeekIndex = dayIndex,
+                dateKey = dateKey,
                 mealType = mealType.name,
                 dishName = dishName,
                 recipeId = recipeId,
@@ -1136,6 +1181,35 @@ class FamilyWallViewModel(
             repository.deleteMacroIngredient(fam.id, ingredient.id)
                 .onSuccess { emitMessage("Ingrediente eliminado") }
                 .onFailure { emitMessage("No se pudo eliminar el ingrediente") }
+        }
+    }
+
+    // --- WORK SCHEDULES (JOSE SHIFT M / T) ---
+
+    fun saveJoseShiftSchedule(
+        anchorMondayKey: String,
+        anchorShift: String,
+        enabled: Boolean,
+        personName: String = "Jose"
+    ) {
+        val fam = currentFamily() ?: return
+        viewModelScope.launch {
+            repository.saveWorkSchedule(
+                familyId = fam.id,
+                memberUids = fam.memberUids,
+                personName = personName,
+                anchorMondayKey = anchorMondayKey,
+                anchorShift = anchorShift,
+                enabled = enabled
+            ).onSuccess {
+                themePreferences.setShowJoseShiftInCalendar(enabled)
+                emitMessage(
+                    if (enabled) "Horario de $personName guardado"
+                    else "Horario de $personName desactivado"
+                )
+            }.onFailure {
+                emitMessage("No se pudo guardar el horario de $personName")
+            }
         }
     }
 }

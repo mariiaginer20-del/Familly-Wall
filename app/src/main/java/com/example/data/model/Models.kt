@@ -309,6 +309,56 @@ object EventDateUtils {
     fun shortDate(epochMillis: Long): String {
         return SimpleDateFormat("d MMM", Locale("es", "ES")).format(Date(epochMillis))
     }
+
+    fun dateKeyString(epochMillis: Long): String {
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(epochMillis))
+    }
+
+    fun weekMondayMillis(epochMillis: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = epochMillis
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val offsetFromMonday = if (dow == Calendar.SUNDAY) 6 else dow - 2
+        cal.add(Calendar.DAY_OF_YEAR, -offsetFromMonday)
+        return cal.timeInMillis
+    }
+
+    fun weekMondayKey(epochMillis: Long = System.currentTimeMillis()): String {
+        return dateKeyString(weekMondayMillis(epochMillis))
+    }
+
+    fun parseDateKeyNoonMillis(dateKey: String): Long? {
+        if (dateKey.length != 10) return null
+        val parsed = runCatching {
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(dateKey)
+        }.getOrNull() ?: return null
+        return normalizeNoonMillis(parsed.time)
+    }
+}
+
+object WorkShiftUtils {
+    fun shiftForWeekMonday(
+        weekMondayMillis: Long,
+        anchorMondayKey: String,
+        anchorShift: String
+    ): String? {
+        val normalizedAnchorShift = when {
+            anchorShift.equals("M", ignoreCase = true) -> "M"
+            anchorShift.equals("T", ignoreCase = true) -> "T"
+            else -> return null
+        }
+        val anchorMillis = EventDateUtils.parseDateKeyNoonMillis(anchorMondayKey) ?: return null
+        val rowMondayMillis = EventDateUtils.weekMondayMillis(weekMondayMillis)
+        val daysDiff = Math.round((rowMondayMillis - anchorMillis) / 86_400_000.0)
+        val weeksDiff = Math.floorDiv(daysDiff, 7L)
+        val isEven = Math.floorMod(weeksDiff, 2L) == 0L
+        return if (isEven) normalizedAnchorShift else if (normalizedAnchorShift == "M") "T" else "M"
+    }
 }
 
 fun CalendarEvent.coversDayKey(targetKey: Long): Boolean {

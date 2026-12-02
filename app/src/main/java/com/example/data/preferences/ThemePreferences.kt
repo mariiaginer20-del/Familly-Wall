@@ -3,6 +3,7 @@ package com.example.data.preferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -25,7 +26,8 @@ enum class ThemeDarkMode(val title: String) {
 
 data class AppearanceSettings(
     val designStyle: AppDesignStyle = AppDesignStyle.EDITORIAL,
-    val darkMode: ThemeDarkMode = ThemeDarkMode.SYSTEM
+    val darkMode: ThemeDarkMode = ThemeDarkMode.SYSTEM,
+    val showJoseShiftInCalendar: Boolean = true
 )
 
 private val Context.appearanceDataStore: DataStore<Preferences> by preferencesDataStore(name = "family_wall_appearance")
@@ -33,6 +35,7 @@ private val Context.appearanceDataStore: DataStore<Preferences> by preferencesDa
 class ThemePreferences(private val context: Context) {
     private val keyStyle = stringPreferencesKey("design_style")
     private val keyDarkMode = stringPreferencesKey("dark_mode")
+    private val keyShowJoseShift = booleanPreferencesKey("show_jose_shift_calendar")
 
     val settingsFlow: Flow<AppearanceSettings> = context.appearanceDataStore.data
         .catch { exception ->
@@ -45,9 +48,14 @@ class ThemePreferences(private val context: Context) {
         .map { prefs ->
             val styleRaw = prefs[keyStyle]
             val darkRaw = prefs[keyDarkMode]
+            val showJoseShift = prefs[keyShowJoseShift] ?: true
             val style = AppDesignStyle.entries.firstOrNull { it.name == styleRaw } ?: AppDesignStyle.EDITORIAL
             val dark = ThemeDarkMode.entries.firstOrNull { it.name == darkRaw } ?: ThemeDarkMode.SYSTEM
-            AppearanceSettings(designStyle = style, darkMode = dark)
+            AppearanceSettings(
+                designStyle = style,
+                darkMode = dark,
+                showJoseShiftInCalendar = showJoseShift
+            )
         }
 
     suspend fun setDesignStyle(style: AppDesignStyle) {
@@ -62,6 +70,14 @@ class ThemePreferences(private val context: Context) {
         runCatching {
             context.appearanceDataStore.edit { prefs ->
                 prefs[keyDarkMode] = mode.name
+            }
+        }
+    }
+
+    suspend fun setShowJoseShiftInCalendar(show: Boolean) {
+        runCatching {
+            context.appearanceDataStore.edit { prefs ->
+                prefs[keyShowJoseShift] = show
             }
         }
     }
