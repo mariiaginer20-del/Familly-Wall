@@ -37,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -75,13 +76,24 @@ fun AddRecipeDialog(
     var title by remember(initialRecipe, prefillDraft) {
         mutableStateOf(initialRecipe?.title ?: prefillDraft?.title ?: "")
     }
-    var category by remember(initialRecipe, prefillDraft, availableCategories) {
+    var category by remember(initialRecipe, prefillDraft) {
         mutableStateOf(
             initialRecipe?.category?.takeIf { it.isNotBlank() }
                 ?: prefillDraft?.category?.takeIf { it.isNotBlank() }
                 ?: availableCategories.firstOrNull()?.name
                 ?: "Plato principal"
         )
+    }
+    var knownCategoryIds by remember(initialRecipe, prefillDraft) {
+        mutableStateOf(categories.map { it.id }.toSet())
+    }
+    LaunchedEffect(categories) {
+        val currentIds = categories.map { it.id }.toSet()
+        val newlyAdded = categories.firstOrNull { it.id.isNotBlank() && it.id !in knownCategoryIds }
+        if (newlyAdded != null) {
+            category = newlyAdded.name
+        }
+        knownCategoryIds = currentIds
     }
     var prepTimeMinutes by remember(initialRecipe, prefillDraft) {
         mutableStateOf((initialRecipe?.prepTimeMinutes ?: prefillDraft?.prepTimeMinutes ?: 30).toString())
@@ -264,9 +276,18 @@ fun AddRecipeDialog(
                         onValueChange = { servings = it.filter { ch -> ch.isDigit() } },
                         label = { Text("Personas") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("recipe_servings_input")
                     )
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Al guardar, las cantidades se calcularán automáticamente para 1 persona.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 Spacer(modifier = Modifier.height(14.dp))
 

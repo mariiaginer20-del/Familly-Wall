@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AddShoppingCart
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
@@ -42,6 +43,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +54,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,6 +79,7 @@ import com.example.data.model.EventDateUtils
 import com.example.data.model.MealPlan
 import com.example.data.model.MealType
 import com.example.data.model.Recipe
+import com.example.data.model.RecipeFormatters
 import com.example.data.model.Supermarket
 import com.example.ui.FamilyWallViewModel
 import com.example.ui.dialogs.AddRecipeDialog
@@ -921,12 +925,21 @@ fun MealsScreen(
     // Dialog: Recipe Details
     if (selectedRecipeForDetails != null) {
         val r = selectedRecipeForDetails!!
-        val ingredientLines = remember(r.id, r.ingredients) {
-            r.ingredients.split("\n").map { it.trim() }.filter { it.isNotBlank() }
+        val baseServings = r.servings.coerceAtLeast(1)
+        var desiredServings by remember(r.id, r.servings) { mutableIntStateOf(baseServings) }
+        val baseIngredientCount = remember(r.id, r.ingredients) {
+            r.ingredients.split("\n").map { it.trim() }.count { it.isNotBlank() }
+        }
+        val ingredientLines = remember(r.id, r.ingredients, baseServings, desiredServings) {
+            RecipeFormatters.scaleIngredientLines(
+                raw = r.ingredients,
+                fromServings = baseServings,
+                toServings = desiredServings
+            )
         }
         val selectedIngredients = remember(r.id, r.ingredients) {
             mutableStateListOf<Boolean>().apply {
-                addAll(List(ingredientLines.size) { true })
+                addAll(List(baseIngredientCount) { true })
             }
         }
 
@@ -953,7 +966,7 @@ fun MealsScreen(
                                 selectedRecipeForDetails = null
                                 recipeToEdit = current
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(Icons.Outlined.Edit, contentDescription = "Editar receta", modifier = Modifier.size(18.dp))
                         }
@@ -963,7 +976,7 @@ fun MealsScreen(
                                 selectedRecipeForDetails = null
                                 feedbackMessage = "Receta '${r.title}' eliminada"
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 Icons.Outlined.Delete,
@@ -982,10 +995,113 @@ fun MealsScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        text = "${r.prepTimeMinutes} min · ${r.servings} personas · ${r.category}",
+                        text = "${r.prepTimeMinutes} min · ${r.category}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.secondary
                     )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Comensales",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (desiredServings == baseServings) {
+                                            "Cantidades base ($baseServings pers.)"
+                                        } else {
+                                            "Ajustado para $desiredServings personas"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilledTonalIconButton(
+                                        onClick = { if (desiredServings > 1) desiredServings -= 1 },
+                                        enabled = desiredServings > 1,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("recipe_servings_decrease_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Remove,
+                                            contentDescription = "Reducir comensales",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "$desiredServings",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.testTag("recipe_servings_value")
+                                    )
+                                    FilledTonalIconButton(
+                                        onClick = { if (desiredServings < 50) desiredServings += 1 },
+                                        enabled = desiredServings < 50,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("recipe_servings_increase_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Add,
+                                            contentDescription = "Aumentar comensales",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                listOf(1, 2, 3, 4, 6).forEach { preset ->
+                                    val isSelected = desiredServings == preset
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                                        border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { desiredServings = preset }
+                                            .testTag("recipe_servings_preset_$preset")
+                                    ) {
+                                        Text(
+                                            text = "$preset",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -1109,7 +1225,11 @@ fun MealsScreen(
                         emoji = draft.emoji
                     )
                 )
-                feedbackMessage = "Receta '${draft.title.trim()}' actualizada"
+                feedbackMessage = if (draft.servings > 1) {
+                    "Receta '${draft.title.trim()}' actualizada (calculada para 1 persona)"
+                } else {
+                    "Receta '${draft.title.trim()}' actualizada"
+                }
                 recipeToEdit = null
             }
         )

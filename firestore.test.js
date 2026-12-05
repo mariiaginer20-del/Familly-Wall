@@ -456,6 +456,23 @@ test("Shopping items, tasks, custom lists, calendar events, meal plans, recipes 
   await assertSucceeds(catRef.update({ name: "Terraza y jardín", updatedAt: past() }));
   await assertSucceeds(catRef.delete());
 
+  const recipeCatRef = aliceDb.collection("families").doc("fam_1").collection("categories").doc("cat_recipe_1");
+  await assertSucceeds(
+    recipeCatRef.set({
+      familyId: "fam_1",
+      scope: "RECIPE",
+      name: "Arroces",
+      emoji: "🍲",
+      colorHex: "#1B4D3E",
+      createdByUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(recipeCatRef.update({ name: "Arroces y paellas", updatedAt: past() }));
+  await assertSucceeds(recipeCatRef.delete());
+
   const histRef = aliceDb.collection("families").doc("fam_1").collection("productHistory").doc("prod_leche_entera");
   await assertSucceeds(
     histRef.set({

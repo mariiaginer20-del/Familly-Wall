@@ -20,6 +20,7 @@ import com.example.data.model.MealType
 import com.example.data.model.PetFeedingStatus
 import com.example.data.model.ProductHistoryEntry
 import com.example.data.model.Recipe
+import com.example.data.model.RecipeFormatters
 import com.example.data.model.ShoppingItem
 import com.example.data.model.Supermarket
 import com.example.data.model.TaskPriority
@@ -653,9 +654,12 @@ class FamilyWallViewModel(
 
     fun addCategory(scope: CategoryScope, name: String, emoji: String, colorHex: String) {
         val fam = currentFamily() ?: return
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        val safeMemberUids = (fam.memberUids + currentUserId).filter { it.isNotBlank() }.distinct()
         viewModelScope.launch {
-            repository.addCategory(fam.id, fam.memberUids, scope, name, emoji, colorHex)
-                .onSuccess { emitMessage("Categoría '${name.trim()}' añadida") }
+            repository.addCategory(fam.id, safeMemberUids, scope, cleanName, emoji, colorHex)
+                .onSuccess { emitMessage("Categoría '$cleanName' añadida") }
                 .onFailure { emitMessage("No se pudo añadir la categoría") }
         }
     }
@@ -995,6 +999,25 @@ class FamilyWallViewModel(
         }
     }
 
+    fun clearCompletedTasks() {
+        val fam = currentFamily() ?: return
+        val completed = filteredTasks.value.filter { it.completed && it.id.isNotBlank() }
+        if (completed.isEmpty()) return
+        viewModelScope.launch {
+            completed.forEach { notificationManager.cancelTaskReminders(it.id) }
+            repository.deleteCompletedTasks(fam.id, completed)
+                .onSuccess { count ->
+                    if (count > 0) {
+                        emitMessage(
+                            if (count == 1) "1 tarea completada eliminada"
+                            else "$count tareas completadas eliminadas"
+                        )
+                    }
+                }
+                .onFailure { emitMessage("No se pudieron limpiar las tareas completadas") }
+        }
+    }
+
     // --- MEAL PLAN & RECIPE ACTIONS ---
 
     fun updateMealPlanSlot(
@@ -1024,28 +1047,49 @@ class FamilyWallViewModel(
 
     fun addRecipe(draft: RecipeDraft) {
         val fam = currentFamily() ?: return
+        val sourceServings = draft.servings.coerceAtLeast(1)
+        val normalizedIngredients = RecipeFormatters.scaleIngredients(
+            raw = draft.ingredients,
+            fromServings = sourceServings,
+            toServings = 1
+        ).trim()
         viewModelScope.launch {
             val recipe = Recipe(
                 familyId = fam.id,
                 title = draft.title.trim(),
                 category = draft.category.trim(),
                 prepTimeMinutes = draft.prepTimeMinutes,
-                servings = draft.servings,
-                ingredients = draft.ingredients.trim(),
+                servings = 1,
+                ingredients = normalizedIngredients,
                 instructions = draft.instructions.trim(),
                 emoji = draft.emoji,
                 favorite = false
             )
             repository.addRecipe(fam.id, fam.memberUids, recipe)
-                .onSuccess { emitMessage("Receta '${draft.title.trim()}' guardada") }
+                .onSuccess {
+                    emitMessage(
+                        if (sourceServings > 1) "Receta '${draft.title.trim()}' guardada (calculada para 1 persona)"
+                        else "Receta '${draft.title.trim()}' guardada"
+                    )
+                }
                 .onFailure { emitMessage("No se pudo guardar la receta") }
         }
     }
 
     fun updateRecipe(recipe: Recipe) {
         val fam = currentFamily() ?: return
+        val sourceServings = recipe.servings.coerceAtLeast(1)
+        val normalizedIngredients = RecipeFormatters.scaleIngredients(
+            raw = recipe.ingredients,
+            fromServings = sourceServings,
+            toServings = 1
+        ).trim()
+        val normalizedRecipe = recipe.copy(
+            servings = 1,
+            ingredients = normalizedIngredients
+        )
         viewModelScope.launch {
-            repository.updateRecipe(fam.id, recipe)
+            repository.updateRecipe(fam.id, normalizedRecipe)
                 .onFailure { emitMessage("No se pudo actualizar la receta") }
         }
     }

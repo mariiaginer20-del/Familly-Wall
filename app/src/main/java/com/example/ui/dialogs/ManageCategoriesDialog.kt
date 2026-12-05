@@ -74,6 +74,7 @@ fun ManageCategoriesDialog(
     var nameInput by remember { mutableStateOf("") }
     var emojiInput by remember { mutableStateOf("🏷️") }
     var colorInput by remember { mutableStateOf("#1B4D3E") }
+    var inlineStatus by remember { mutableStateOf<String?>(null) }
 
     val scopedCategories = remember(allCategories, selectedScope) {
         allCategories
@@ -89,6 +90,33 @@ fun ManageCategoriesDialog(
     val colorChoices = listOf(
         "#1B4D3E", "#C25934", "#2847D6", "#0D9488", "#D97706", "#8B5CF6", "#B9382C", "#157A4B"
     )
+
+    val commitCategoryForm: () -> Boolean = {
+        val clean = nameInput.trim()
+        if (clean.isNotBlank()) {
+            val editing = editingCategory
+            if (editing == null) {
+                onAddCategory(selectedScope, clean, emojiInput, colorInput)
+                inlineStatus = "Categoría '$clean' guardada en ${selectedScope.displayName}"
+            } else {
+                onUpdateCategory(
+                    editing.copy(
+                        name = clean,
+                        emoji = emojiInput,
+                        colorHex = colorInput
+                    ),
+                    editing.name
+                )
+                inlineStatus = "Categoría '$clean' actualizada"
+            }
+            showForm = false
+            editingCategory = null
+            nameInput = ""
+            true
+        } else {
+            false
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -129,6 +157,7 @@ fun ManageCategoriesDialog(
                                     selectedScope = scope
                                     showForm = false
                                     editingCategory = null
+                                    inlineStatus = null
                                 }
                                 .testTag("category_scope_${scope.name.lowercase()}")
                         ) {
@@ -141,6 +170,21 @@ fun ManageCategoriesDialog(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
+                    }
+                }
+
+                if (inlineStatus != null) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = inlineStatus!!,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
                     }
                 }
 
@@ -170,29 +214,32 @@ fun ManageCategoriesDialog(
                                     .testTag("category_name_input")
                             )
                             Text("Icono", style = MaterialTheme.typography.labelSmall)
-                            FlowRow(
+                            LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                emojiChoices.forEach { em ->
+                                items(emojiChoices) { em ->
                                     val picked = emojiInput == em
                                     Surface(
                                         shape = CircleShape,
                                         color = if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(36.dp)
                                             .clip(CircleShape)
                                             .clickable { emojiInput = em }
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text(em, fontSize = 15.sp)
+                                            Text(em, fontSize = 16.sp)
                                         }
                                     }
                                 }
                             }
                             Text("Color", style = MaterialTheme.typography.labelSmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                colorChoices.forEach { hex ->
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                items(colorChoices) { hex ->
                                     val c = runCatching { Color(android.graphics.Color.parseColor(hex)) }
                                         .getOrDefault(MaterialTheme.colorScheme.primary)
                                     Surface(
@@ -200,7 +247,7 @@ fun ManageCategoriesDialog(
                                         color = c,
                                         border = if (colorInput == hex) BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else null,
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(30.dp)
                                             .clip(CircleShape)
                                             .clickable { colorInput = hex }
                                     ) {}
@@ -220,27 +267,7 @@ fun ManageCategoriesDialog(
                                     Text("Cancelar")
                                 }
                                 Button(
-                                    onClick = {
-                                        val clean = nameInput.trim()
-                                        if (clean.isNotBlank()) {
-                                            val editing = editingCategory
-                                            if (editing == null) {
-                                                onAddCategory(selectedScope, clean, emojiInput, colorInput)
-                                            } else {
-                                                onUpdateCategory(
-                                                    editing.copy(
-                                                        name = clean,
-                                                        emoji = emojiInput,
-                                                        colorHex = colorInput
-                                                    ),
-                                                    editing.name
-                                                )
-                                            }
-                                            showForm = false
-                                            editingCategory = null
-                                            nameInput = ""
-                                        }
-                                    },
+                                    onClick = { commitCategoryForm() },
                                     enabled = nameInput.isNotBlank(),
                                     modifier = Modifier
                                         .weight(1f)
@@ -256,8 +283,9 @@ fun ManageCategoriesDialog(
                         onClick = {
                             editingCategory = null
                             nameInput = ""
-                            emojiInput = "🏷️"
+                            emojiInput = if (selectedScope == CategoryScope.RECIPE) "🍲" else "🏷️"
                             colorInput = "#1B4D3E"
+                            inlineStatus = null
                             showForm = true
                         },
                         modifier = Modifier
@@ -322,6 +350,7 @@ fun ManageCategoriesDialog(
                                                 nameInput = cat.name
                                                 emojiInput = cat.emoji
                                                 colorInput = cat.colorHex
+                                                inlineStatus = null
                                                 showForm = true
                                             },
                                             modifier = Modifier.size(34.dp)
@@ -365,8 +394,17 @@ fun ManageCategoriesDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
-                Text("Listo")
+            val hasPendingCategory = showForm && nameInput.isNotBlank()
+            Button(
+                onClick = {
+                    if (hasPendingCategory) {
+                        commitCategoryForm()
+                    }
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("manage_categories_done_button")
+            ) {
+                Text(if (hasPendingCategory) "Guardar y cerrar" else "Listo")
             }
         }
     )

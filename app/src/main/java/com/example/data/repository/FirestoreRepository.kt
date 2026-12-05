@@ -1174,6 +1174,29 @@ class FirestoreRepository(
         }
     }
 
+    suspend fun deleteCompletedTasks(familyId: String, tasks: List<FamilyTask>): Result<Int> {
+        val completedTasks = tasks.filter { it.completed && it.id.isNotBlank() }
+        if (completedTasks.isEmpty()) return Result.success(0)
+        return try {
+            requireUserId()
+            completedTasks.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { task ->
+                    batch.delete(
+                        db.collection("families").document(familyId).collection("tasks").document(task.id)
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(completedTasks.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "families/$familyId/tasks")
+            Result.failure(e)
+        }
+    }
+
     // --- MEAL PLANS ---
 
     fun observeMealPlans(familyId: String): Flow<List<MealPlan>> =

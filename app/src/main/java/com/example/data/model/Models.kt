@@ -249,6 +249,71 @@ object RecipeFormatters {
         }
     }
 
+    fun formatQuantityNumber(value: Double): String {
+        if (!value.isFinite() || value <= 0.0) return "1"
+        val rounded = Math.round(value * 100.0) / 100.0
+        val effective = if (rounded <= 0.0) 0.01 else rounded
+        val asLong = effective.toLong()
+        return if (kotlin.math.abs(effective - asLong.toDouble()) < 0.005) {
+            asLong.toString()
+        } else {
+            String.format(Locale.US, "%.2f", effective)
+                .trimEnd('0')
+                .trimEnd('.')
+        }
+    }
+
+    fun scaleIngredient(
+        ing: RecipeIngredient,
+        fromServings: Int,
+        toServings: Int
+    ): RecipeIngredient {
+        val cleanName = ing.name.trim()
+        if (cleanName.isBlank()) return ing
+        val from = fromServings.coerceAtLeast(1)
+        val to = toServings.coerceAtLeast(1)
+        if (from == to) return ing
+        val cleanUnit = ing.unit.trim().ifBlank { "ud" }
+        if (cleanUnit.equals("pizca", ignoreCase = true)) {
+            return ing.copy(name = cleanName, unit = cleanUnit)
+        }
+        val parsedQty = ing.quantity.trim()
+            .ifBlank { "1" }
+            .replace(",", ".")
+            .toDoubleOrNull()
+            ?: return ing
+        val scaled = parsedQty * (to.toDouble() / from.toDouble())
+        return ing.copy(
+            name = cleanName,
+            quantity = formatQuantityNumber(scaled),
+            unit = cleanUnit
+        )
+    }
+
+    fun scaleIngredients(raw: String, fromServings: Int, toServings: Int): String {
+        if (raw.isBlank()) return ""
+        val parsed = parseIngredients(raw).filter { it.name.isNotBlank() }
+        if (parsed.isEmpty()) return ""
+        val scaled = parsed.map { scaleIngredient(it, fromServings, toServings) }
+        return formatIngredients(scaled)
+    }
+
+    fun scaleIngredientLines(raw: String, fromServings: Int, toServings: Int): List<String> {
+        val lines = raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }
+        if (lines.isEmpty()) return emptyList()
+        return lines.map { line ->
+            val parsed = parseIngredients(line).firstOrNull { it.name.isNotBlank() }
+            if (parsed == null) {
+                line
+            } else {
+                val scaled = scaleIngredient(parsed, fromServings, toServings)
+                val qtyPart = scaled.quantity.ifBlank { "1" }
+                val unitPart = scaled.unit.ifBlank { "ud" }
+                "$qtyPart $unitPart · ${scaled.name}"
+            }
+        }
+    }
+
     fun parseIngredientForShopping(raw: String): Triple<String, Double, String> {
         val trimmed = raw.trim()
         val dotIdx = trimmed.indexOf(" · ")
@@ -256,7 +321,7 @@ object RecipeFormatters {
             val left = trimmed.substring(0, dotIdx).trim()
             val name = trimmed.substring(dotIdx + 3).trim().ifBlank { trimmed }
             val parts = left.split(Regex("\\s+"), limit = 2)
-            val qty = parts.getOrNull(0)?.replace(",", ".")?.toDoubleOrNull()?.coerceIn(0.1, 10000.0) ?: 1.0
+            val qty = parts.getOrNull(0)?.replace(",", ".")?.toDoubleOrNull()?.coerceIn(0.01, 10000.0) ?: 1.0
             val unit = parts.getOrNull(1)?.trim()?.take(20)?.ifBlank { "ud" } ?: "ud"
             return Triple(name.take(120), qty, unit)
         }

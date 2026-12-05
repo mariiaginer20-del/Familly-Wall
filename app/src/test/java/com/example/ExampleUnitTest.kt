@@ -7,6 +7,7 @@ import com.example.data.model.MacroSolver
 import com.example.data.model.MacroTriple
 import com.example.data.model.MealPlan
 import com.example.data.model.ProductHistoryEntry
+import com.example.data.model.RecipeFormatters
 import com.example.data.model.ShoppingItem
 import com.example.data.model.Supermarket
 import com.example.data.model.WorkShiftUtils
@@ -151,5 +152,55 @@ class ExampleUnitTest {
     assertEquals("M", WorkShiftUtils.shiftForWeekMonday(nextMonday, anchorMondayKey, "T"))
     assertNull(WorkShiftUtils.shiftForWeekMonday(anchorNoon, "invalid-date", "M"))
     assertNull(WorkShiftUtils.shiftForWeekMonday(anchorNoon, anchorMondayKey, "X"))
+  }
+
+  @Test
+  fun recipeFormatters_normalizesToOneServingAndScalesForDiners() {
+    val fourPersonIngredients = listOf(
+      "400 g · Arroz",
+      "1 L · Caldo",
+      "2 ud · Huevos",
+      "100 ml · Aceite",
+      "1 pizca · Azafrán"
+    ).joinToString("\n")
+
+    val perOne = RecipeFormatters.scaleIngredients(fourPersonIngredients, fromServings = 4, toServings = 1)
+    assertEquals(
+      listOf(
+        "100 g · Arroz",
+        "0.25 L · Caldo",
+        "0.5 ud · Huevos",
+        "25 ml · Aceite",
+        "1 pizca · Azafrán"
+      ),
+      perOne.split("\n")
+    )
+
+    val forThree = RecipeFormatters.scaleIngredientLines(perOne, fromServings = 1, toServings = 3)
+    assertEquals(
+      listOf(
+        "300 g · Arroz",
+        "0.75 L · Caldo",
+        "1.5 ud · Huevos",
+        "75 ml · Aceite",
+        "1 pizca · Azafrán"
+      ),
+      forThree
+    )
+
+    val backToFour = RecipeFormatters.scaleIngredientLines(perOne, fromServings = 1, toServings = 4)
+    assertEquals(
+      listOf(
+        "400 g · Arroz",
+        "1 L · Caldo",
+        "2 ud · Huevos",
+        "100 ml · Aceite",
+        "1 pizca · Azafrán"
+      ),
+      backToFour
+    )
+
+    val parsed = RecipeFormatters.parseIngredientForShopping("0.25 L · Caldo")
+    assertEquals(Triple("Caldo", 0.25, "L"), parsed)
   }
 }
