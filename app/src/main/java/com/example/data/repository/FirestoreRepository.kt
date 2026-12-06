@@ -869,6 +869,7 @@ class FirestoreRepository(
                     "title" to item.title.trim().take(120),
                     "quantity" to item.quantity.trim().take(40),
                     "notes" to item.notes.trim().take(300),
+                    "link" to item.link.trim().take(500),
                     "assignedMemberName" to item.assignedMemberName.trim().take(40),
                     "checked" to false,
                     "createdByUid" to uid,
@@ -896,6 +897,7 @@ class FirestoreRepository(
                     "title" to item.title.trim().take(120),
                     "quantity" to item.quantity.trim().take(40),
                     "notes" to item.notes.trim().take(300),
+                    "link" to item.link.trim().take(500),
                     "assignedMemberName" to item.assignedMemberName.trim().take(40),
                     "checked" to item.checked,
                     "updatedAt" to FieldValue.serverTimestamp()

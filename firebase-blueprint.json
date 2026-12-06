@@ -110,6 +110,7 @@
         "title": { "type": "string" },
         "quantity": { "type": "string" },
         "notes": { "type": "string" },
+        "link": { "type": "string" },
         "assignedMemberName": { "type": "string" },
         "checked": { "type": "boolean" },
         "createdByUid": { "type": "string" },

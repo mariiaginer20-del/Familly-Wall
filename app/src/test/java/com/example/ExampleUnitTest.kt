@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.data.model.EventDateUtils
+import com.example.data.model.LinkUtils
+import com.example.data.model.LinkValidationResult
 import com.example.data.model.MacroDominance
 import com.example.data.model.MacroIngredient
 import com.example.data.model.MacroSolver
@@ -202,5 +204,35 @@ class ExampleUnitTest {
 
     val parsed = RecipeFormatters.parseIngredientForShopping("0.25 L · Caldo")
     assertEquals(Triple("Caldo", 0.25, "L"), parsed)
+  }
+
+  @Test
+  fun linkUtils_validatesNormalizesAndBlocksUnsafeSchemes() {
+    assertEquals(LinkValidationResult.Empty, LinkUtils.validateAndNormalize("   "))
+
+    assertEquals(
+      LinkValidationResult.Valid("https://www.amazon.es/dp/B001"),
+      LinkUtils.validateAndNormalize("https://www.amazon.es/dp/B001")
+    )
+    assertEquals(
+      LinkValidationResult.Valid("https://amazon.es/dp/B001"),
+      LinkUtils.validateAndNormalize("  amazon.es/dp/B001  ")
+    )
+    assertEquals(
+      LinkValidationResult.Valid("http://tienda.ejemplo.com/item?id=5"),
+      LinkUtils.validateAndNormalize("HTTP://tienda.ejemplo.com/item?id=5")
+    )
+
+    assertTrue(LinkUtils.validateAndNormalize("javascript:alert(1)") is LinkValidationResult.Invalid)
+    assertTrue(LinkUtils.validateAndNormalize("data:text/html,<script>") is LinkValidationResult.Invalid)
+    assertTrue(LinkUtils.validateAndNormalize("file:///etc/passwd") is LinkValidationResult.Invalid)
+    assertTrue(LinkUtils.validateAndNormalize("intent://scan/#Intent;end") is LinkValidationResult.Invalid)
+    assertTrue(LinkUtils.validateAndNormalize("https://amazon.es/espacio mal") is LinkValidationResult.Invalid)
+    assertTrue(LinkUtils.validateAndNormalize("solo texto sin dominio") is LinkValidationResult.Invalid)
+    assertTrue(LinkUtils.validateAndNormalize("https://example.com/" + "a".repeat(500)) is LinkValidationResult.Invalid)
+
+    assertTrue(LinkUtils.isSafeHttpUrl("https://www.elcorteingles.es/producto"))
+    assertEquals("elcorteingles.es", LinkUtils.displayLabel("https://www.elcorteingles.es/producto"))
+    assertEquals("amazon.es", LinkUtils.displayLabel("amazon.es/dp/123"))
   }
 }

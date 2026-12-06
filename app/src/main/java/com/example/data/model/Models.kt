@@ -1,5 +1,6 @@
 package com.example.data.model
 
+import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -453,3 +454,83 @@ fun CalendarEvent.formatSpanSummary(baseFormatted: String): String {
         else -> baseFormatted
     }
 }
+
+sealed class LinkValidationResult {
+    data object Empty : LinkValidationResult()
+    data class Valid(val normalizedUrl: String) : LinkValidationResult()
+    data class Invalid(val errorMessage: String) : LinkValidationResult()
+}
+
+object LinkUtils {
+    const val MAX_LINK_LENGTH = 500
+    private val EXPLICIT_SCHEME_REGEX = Regex("^([a-zA-Z][a-zA-Z0-9+.-]*):(.*)$")
+
+    fun validateAndNormalize(raw: String): LinkValidationResult {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return LinkValidationResult.Empty
+        if (trimmed.any { it.isWhitespace() }) {
+            return LinkValidationResult.Invalid("El enlace no puede contener espacios")
+        }
+
+        val schemeMatch = EXPLICIT_SCHEME_REGEX.matchEntire(trimmed)
+        val candidate = if (schemeMatch != null) {
+            val scheme = schemeMatch.groupValues[1].lowercase(Locale.US)
+            val rest = schemeMatch.groupValues[2]
+            if (scheme != "http" && scheme != "https") {
+                return LinkValidationResult.Invalid("Solo se permiten enlaces web (http:// o https://)")
+            }
+            if (!rest.startsWith("//")) {
+                return LinkValidationResult.Invalid("Formato de enlace no válido (usa https://...)")
+            }
+            "$scheme:$rest"
+        } else {
+            "https://$trimmed"
+        }
+
+        if (candidate.length > MAX_LINK_LENGTH) {
+            return LinkValidationResult.Invalid("El enlace es demasiado largo (máximo $MAX_LINK_LENGTH caracteres)")
+        }
+
+        val uri = runCatching { URI(candidate) }.getOrNull()
+            ?: return LinkValidationResult.Invalid("El formato del enlace no es válido")
+
+        val scheme = uri.scheme?.lowercase(Locale.US)
+        val host = uri.host?.trim().orEmpty()
+        if (scheme !in setOf("http", "https") ||
+            host.isBlank() ||
+            !host.contains('.') ||
+            host.startsWith('.') ||
+            host.endsWith('.')
+        ) {
+            return LinkValidationResult.Invalid("Introduce una dirección web válida (ej: https://amazon.es/...)")
+        }
+
+        return LinkValidationResult.Valid(candidate)
+    }
+
+    fun isSafeHttpUrl(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > MAX_LINK_LENGTH || trimmed.any { it.isWhitespace() }) {
+            return false
+        }
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.US)
+        val host = uri.host?.trim().orEmpty()
+        return scheme in setOf("http", "https") &&
+            host.isNotBlank() &&
+            host.contains('.') &&
+            !host.startsWith('.') &&
+            !host.endsWith('.')
+    }
+
+    fun displayLabel(raw: String): String {
+        val normalized = when (val res = validateAndNormalize(raw)) {
+            is LinkValidationResult.Valid -> res.normalizedUrl
+            else -> return "Ver enlace"
+        }
+        val host = runCatching { URI(normalized).host }.getOrNull().orEmpty()
+            .removePrefix("www.")
+        return host.ifBlank { "Ver enlace" }
+    }
+}
+

@@ -93,6 +93,7 @@ data class CustomListItem(
     val title: String = "",
     val quantity: String = "",
     val notes: String = "",
+    val link: String = "",
     val assignedMemberName: String = "Todos",
     val checked: Boolean = false,
     val createdByUid: String = "",

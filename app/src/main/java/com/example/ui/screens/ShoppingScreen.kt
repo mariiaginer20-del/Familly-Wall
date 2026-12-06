@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -30,7 +32,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.LocalOffer
 import androidx.compose.material.icons.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.ShoppingBag
@@ -69,11 +74,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,6 +90,8 @@ import com.example.data.model.CustomList
 import com.example.data.model.CustomListItem
 import com.example.data.model.DefaultCategories
 import com.example.data.model.FamilyMember
+import com.example.data.model.LinkUtils
+import com.example.data.model.LinkValidationResult
 import com.example.data.model.ShoppingItem
 import com.example.data.model.Supermarket
 import com.example.data.preferences.AppDesignStyle
@@ -131,6 +141,31 @@ fun ShoppingScreen(
 
     val isBento = LocalDesignStyle.current == AppDesignStyle.NORDIC_BENTO
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val context = LocalContext.current
+
+    fun openItemLink(rawLink: String) {
+        val normalized = when (val res = LinkUtils.validateAndNormalize(rawLink)) {
+            is LinkValidationResult.Valid -> res.normalizedUrl
+            else -> {
+                viewModel.showMessage("El enlace no es válido")
+                return
+            }
+        }
+        val uri = runCatching { Uri.parse(normalized) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase()
+        if (uri == null || (scheme != "http" && scheme != "https") || uri.host.isNullOrBlank()) {
+            viewModel.showMessage("Solo se permiten enlaces web (http:// o https://)")
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        runCatching {
+            context.startActivity(intent)
+        }.onFailure {
+            viewModel.showMessage("No hay navegador disponible para abrir el enlace")
+        }
+    }
 
     var selectedSubTab by remember { mutableIntStateOf(0) } // 0 = Compra, 1 = Otras listas
     var activeCustomListId by remember { mutableStateOf<String?>(null) }
@@ -825,6 +860,7 @@ fun ShoppingScreen(
                                                     editingCustomItem = item
                                                     showCustomItemDialog = true
                                                 },
+                                                onOpenLink = { url -> openItemLink(url) },
                                                 onDelete = { viewModel.deleteCustomListItem(item) }
                                             )
                                         }
@@ -846,6 +882,7 @@ fun ShoppingScreen(
                                                             editingCustomItem = item
                                                             showCustomItemDialog = true
                                                         },
+                                                        onOpenLink = { url -> openItemLink(url) },
                                                         onDelete = { viewModel.deleteCustomListItem(item) }
                                                     )
                                                     if (idx < itemsInList.lastIndex) {
@@ -1173,8 +1210,10 @@ private fun CustomListItemRow(
     item: CustomListItem,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
+    onOpenLink: (String) -> Unit,
     onDelete: () -> Unit
 ) {
+    val hasValidLink = remember(item.link) { LinkUtils.validateAndNormalize(item.link) is LinkValidationResult.Valid }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1225,6 +1264,43 @@ private fun CustomListItemRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (hasValidLink) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    onClick = { onOpenLink(item.link) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.testTag("custom_list_item_link_${item.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = "Abrir enlace",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = LinkUtils.displayLabel(item.link),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(3.dp))
@@ -1349,7 +1425,11 @@ private fun AddCustomListItemDialog(
     var title by remember(initialItem) { mutableStateOf(initialItem?.title ?: "") }
     var quantity by remember(initialItem) { mutableStateOf(initialItem?.quantity ?: "") }
     var notes by remember(initialItem) { mutableStateOf(initialItem?.notes ?: "") }
+    var link by remember(initialItem) { mutableStateOf(initialItem?.link ?: "") }
     var assigned by remember(initialItem) { mutableStateOf(initialItem?.assignedMemberName ?: "Todos") }
+
+    val linkValidation = remember(link) { LinkUtils.validateAndNormalize(link) }
+    val linkError = (linkValidation as? LinkValidationResult.Invalid)?.errorMessage
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1393,6 +1473,37 @@ private fun AddCustomListItemDialog(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it },
+                    label = { Text("Enlace (opcional)") },
+                    placeholder = { Text("https://...") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = null
+                        )
+                    },
+                    trailingIcon = {
+                        if (link.isNotEmpty()) {
+                            IconButton(onClick = { link = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Borrar enlace"
+                                )
+                            }
+                        }
+                    },
+                    isError = linkError != null,
+                    supportingText = {
+                        Text(linkError ?: "URL del producto o página web")
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_item_link_input")
+                )
                 if (members.isNotEmpty()) {
                     Text("Responsable", style = MaterialTheme.typography.labelMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1421,19 +1532,20 @@ private fun AddCustomListItemDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (title.isNotBlank()) {
+                    if (title.isNotBlank() && linkError == null) {
                         onSave(
                             CustomListItemDraft(
                                 listId = listId,
                                 title = title,
                                 quantity = quantity,
                                 notes = notes,
+                                link = link,
                                 assignedMemberName = assigned
                             )
                         )
                     }
                 },
-                enabled = title.isNotBlank(),
+                enabled = title.isNotBlank() && linkError == null,
                 modifier = Modifier.testTag("save_custom_item_button")
             ) {
                 Text(if (initialItem == null) "Añadir" else "Guardar cambios")

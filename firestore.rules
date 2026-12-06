@@ -115,6 +115,7 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              data.quantity is string && data.quantity.size() <= 40 &&
              data.notes is string && data.notes.size() <= 300 &&
+             (!('link' in data) || (data.link is string && data.link.size() <= 500 && (data.link == '' || data.link.matches('^https?://[^\\s]+$')))) &&
              data.assignedMemberName is string && data.assignedMemberName.size() >= 1 && data.assignedMemberName.size() <= 40 &&
              data.checked is bool &&
              data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
@@ -464,7 +465,7 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
                          isValidId(itemId) &&
                          incoming().keys().hasAll(['familyId', 'listId', 'title', 'quantity', 'notes', 'assignedMemberName', 'checked', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['familyId', 'listId', 'title', 'quantity', 'notes', 'assignedMemberName', 'checked', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'listId', 'title', 'quantity', 'notes', 'link', 'assignedMemberName', 'checked', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().familyId == familyId &&
                          incoming().createdByUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
@@ -484,7 +485,7 @@ service cloud.firestore {
                          isFamilyMemberDoc(familyId) && (
                            (incoming().diff(existing()).affectedKeys().hasOnly(['checked', 'updatedAt'])) ||
                            (incoming().memberUids == existing().memberUids &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'quantity', 'notes', 'assignedMemberName', 'checked', 'updatedAt'])) ||
+                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'quantity', 'notes', 'link', 'assignedMemberName', 'checked', 'updatedAt'])) ||
                            (incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
                          );

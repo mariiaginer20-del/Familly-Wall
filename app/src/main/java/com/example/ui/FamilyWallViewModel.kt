@@ -13,6 +13,8 @@ import com.example.data.model.FamilyMember
 import com.example.data.model.FamilyTask
 import com.example.data.model.FamilyUnit
 import com.example.data.model.ItemPriority
+import com.example.data.model.LinkUtils
+import com.example.data.model.LinkValidationResult
 import com.example.data.model.MacroIngredient
 import com.example.data.model.MacroTargets
 import com.example.data.model.MealPlan
@@ -130,6 +132,7 @@ data class CustomListItemDraft(
     val title: String = "",
     val quantity: String = "",
     val notes: String = "",
+    val link: String = "",
     val assignedMemberName: String = "Todos"
 )
 
@@ -209,6 +212,10 @@ class FamilyWallViewModel(
 
     private fun emitMessage(message: String) {
         _snackbarEvents.tryEmit(message)
+    }
+
+    fun showMessage(message: String) {
+        emitMessage(message)
     }
 
     // User & Family Session
@@ -827,6 +834,14 @@ class FamilyWallViewModel(
 
     fun saveCustomListItem(draft: CustomListItemDraft, editing: CustomListItem?) {
         val fam = currentFamily() ?: return
+        val normalizedLink = when (val result = LinkUtils.validateAndNormalize(draft.link)) {
+            LinkValidationResult.Empty -> ""
+            is LinkValidationResult.Valid -> result.normalizedUrl
+            is LinkValidationResult.Invalid -> {
+                emitMessage(result.errorMessage)
+                return
+            }
+        }
         viewModelScope.launch {
             if (editing == null) {
                 val item = CustomListItem(
@@ -835,6 +850,7 @@ class FamilyWallViewModel(
                     title = draft.title.trim(),
                     quantity = draft.quantity.trim(),
                     notes = draft.notes.trim(),
+                    link = normalizedLink,
                     assignedMemberName = draft.assignedMemberName
                 )
                 repository.addCustomListItem(fam.id, fam.memberUids, item)
@@ -844,6 +860,7 @@ class FamilyWallViewModel(
                     title = draft.title.trim(),
                     quantity = draft.quantity.trim(),
                     notes = draft.notes.trim(),
+                    link = normalizedLink,
                     assignedMemberName = draft.assignedMemberName
                 )
                 repository.updateCustomListItem(fam.id, updated)

@@ -353,6 +353,46 @@ test("Shopping items, tasks, custom lists, calendar events, meal plans, recipes 
     })
   );
   await assertSucceeds(listItemRef.update({ checked: true, updatedAt: past() }));
+  await assertSucceeds(
+    listItemRef.update({
+      title: "Cargador móvil USB-C",
+      quantity: "2 ud",
+      notes: "",
+      link: "https://amazon.es/dp/B001",
+      assignedMemberName: "Todos",
+      checked: true,
+      updatedAt: past(),
+    })
+  );
+  await assertFails(
+    listItemRef.update({
+      link: "javascript:alert(1)",
+      updatedAt: past(),
+    })
+  );
+  await assertFails(
+    listItemRef.update({
+      link: "https://example.com/" + "a".repeat(500),
+      updatedAt: past(),
+    })
+  );
+  const listItemWithLinkRef = aliceDb.collection("families").doc("fam_1").collection("customListItems").doc("li_2");
+  await assertSucceeds(
+    listItemWithLinkRef.set({
+      familyId: "fam_1",
+      listId: "list_1",
+      title: "Adaptador",
+      quantity: "1 ud",
+      notes: "",
+      link: "https://pccomponentes.com/adaptador",
+      assignedMemberName: "Todos",
+      checked: false,
+      createdByUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
 
   // 4. Calendar event (multi-day, allDay, multi-reminders), meal plan (2 weeks), recipe, categories, product history
   const evRef = aliceDb.collection("families").doc("fam_1").collection("calendarEvents").doc("ev_1");
