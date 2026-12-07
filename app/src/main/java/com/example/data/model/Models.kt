@@ -534,3 +534,119 @@ object LinkUtils {
     }
 }
 
+enum class CleaningZone(val displayName: String, val emoji: String) {
+    COCINA("Cocina", "🍳"),
+    BANO("Baño", "🚿"),
+    SALON("Salón", "🛋️"),
+    DORMITORIO("Dormitorio", "🛏️"),
+    LAVANDERIA("Lavandería", "🧺"),
+    TERRAZA("Terraza", "🌿"),
+    GENERAL("General", "✨");
+
+    companion object {
+        fun fromString(value: String): CleaningZone {
+            return entries.firstOrNull {
+                it.displayName.equals(value.trim(), ignoreCase = true) ||
+                    it.name.equals(value.trim(), ignoreCase = true)
+            } ?: GENERAL
+        }
+    }
+}
+
+enum class CleaningFrequency(val days: Int, val label: String, val shortLabel: String) {
+    DIARIA(1, "Todos los días", "Diaria"),
+    CADA_3_DIAS(3, "Cada 3 días", "Cada 3 d"),
+    SEMANAL(7, "Semanal (cada 7 d)", "Semanal"),
+    QUINCENAL(14, "Quincenal (cada 14 d)", "Quincenal"),
+    MENSUAL(30, "Mensual (cada 30 d)", "Mensual"),
+    PUNTUAL(0, "Solo una vez", "Puntual");
+
+    companion object {
+        fun fromDays(days: Int): CleaningFrequency {
+            return entries.firstOrNull { it.days == days }
+                ?: when {
+                    days <= 0 -> PUNTUAL
+                    days == 1 -> DIARIA
+                    days <= 4 -> CADA_3_DIAS
+                    days <= 10 -> SEMANAL
+                    days <= 20 -> QUINCENAL
+                    else -> MENSUAL
+                }
+        }
+    }
+}
+
+data class CleaningStarterTemplate(
+    val title: String,
+    val zone: CleaningZone,
+    val frequency: CleaningFrequency,
+    val notes: String = ""
+)
+
+object CleaningUtils {
+    private const val ONE_DAY_MILLIS = 86_400_000.0
+
+    val starterTemplates: List<CleaningStarterTemplate> = listOf(
+        CleaningStarterTemplate("Limpiar encimera, fregadero y placa", CleaningZone.COCINA, CleaningFrequency.DIARIA),
+        CleaningStarterTemplate("Sacar basura y reciclaje", CleaningZone.COCINA, CleaningFrequency.CADA_3_DIAS),
+        CleaningStarterTemplate("Limpiar baño, espejo y sanitarios", CleaningZone.BANO, CleaningFrequency.SEMANAL),
+        CleaningStarterTemplate("Aspirar y fregar salón y pasillo", CleaningZone.SALON, CleaningFrequency.SEMANAL),
+        CleaningStarterTemplate("Cambiar sábanas y ventilar", CleaningZone.DORMITORIO, CleaningFrequency.QUINCENAL),
+        CleaningStarterTemplate("Limpiar filtros, lavadora o campana", CleaningZone.LAVANDERIA, CleaningFrequency.MENSUAL)
+    )
+
+    fun daysSinceLastDone(task: CleaningTask, nowMillis: Long = System.currentTimeMillis()): Int? {
+        if (task.lastCompletedEpochMillis <= 0L) return null
+        val todayNoon = EventDateUtils.normalizeNoonMillis(nowMillis)
+        val lastNoon = EventDateUtils.normalizeNoonMillis(task.lastCompletedEpochMillis)
+        return Math.round((todayNoon - lastNoon) / ONE_DAY_MILLIS).toInt().coerceAtLeast(0)
+    }
+
+    fun isDueNow(task: CleaningTask, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (task.frequencyDays <= 0) return !task.completed
+        val daysSince = daysSinceLastDone(task, nowMillis) ?: return true
+        return daysSince >= task.frequencyDays
+    }
+
+    fun daysUntilDue(task: CleaningTask, nowMillis: Long = System.currentTimeMillis()): Int {
+        if (task.frequencyDays <= 0) return if (task.completed) 999 else 0
+        val daysSince = daysSinceLastDone(task, nowMillis) ?: return 0
+        return task.frequencyDays - daysSince
+    }
+
+    fun statusLabel(task: CleaningTask, nowMillis: Long = System.currentTimeMillis()): String {
+        if (task.frequencyDays <= 0) {
+            return if (task.completed) "Completada" else "Pendiente"
+        }
+        if (task.lastCompletedEpochMillis <= 0L) return "Pendiente"
+        val remaining = daysUntilDue(task, nowMillis)
+        return when {
+            remaining < 0 -> "Atrasada ${-remaining} d"
+            remaining == 0 -> "Toca hoy"
+            remaining == 1 -> "Toca mañana"
+            else -> "En $remaining días"
+        }
+    }
+
+    fun lastDoneLabel(task: CleaningTask, nowMillis: Long = System.currentTimeMillis()): String {
+        val daysSince = daysSinceLastDone(task, nowMillis) ?: return ""
+        val whenPart = when (daysSince) {
+            0 -> "Hoy"
+            1 -> "Ayer"
+            else -> "Hace $daysSince días"
+        }
+        val who = task.lastCompletedByName.trim()
+        return if (who.isNotEmpty()) "$whenPart por $who" else whenPart
+    }
+
+    fun sortForDisplay(tasks: List<CleaningTask>, nowMillis: Long = System.currentTimeMillis()): List<CleaningTask> {
+        return tasks.sortedWith(
+            compareBy<CleaningTask> { !isDueNow(it, nowMillis) }
+                .thenBy { daysUntilDue(it, nowMillis) }
+                .thenBy { it.zone.lowercase() }
+                .thenBy { it.title.lowercase() }
+        )
+    }
+}
+
+

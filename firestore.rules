@@ -96,6 +96,7 @@ service cloud.firestore {
              data.addedByMemberName is string && data.addedByMemberName.size() >= 1 && data.addedByMemberName.size() <= 40 &&
              (!('assignedMemberName' in data) || (data.assignedMemberName is string && data.assignedMemberName.size() >= 1 && data.assignedMemberName.size() <= 40)) &&
              data.notes is string && data.notes.size() <= 300 &&
+             (!('link' in data) || (data.link is string && data.link.size() <= 500 && (data.link == '' || data.link.matches('^https?://[^\\s]+$')))) &&
              data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
              isValidUidList(data.memberUids);
     }
@@ -266,6 +267,22 @@ service cloud.firestore {
              isValidUidList(data.memberUids);
     }
 
+    function isValidCleaningTask(data) {
+      return isValidId(data.familyId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.zone is string && data.zone.size() >= 1 && data.zone.size() <= 40 &&
+             data.zoneEmoji is string && data.zoneEmoji.size() >= 1 && data.zoneEmoji.size() <= 16 &&
+             data.frequencyDays is int && data.frequencyDays >= 0 && data.frequencyDays <= 365 &&
+             data.notes is string && data.notes.size() <= 300 &&
+             data.assignedMemberName is string && data.assignedMemberName.size() >= 1 && data.assignedMemberName.size() <= 40 &&
+             data.assignedMemberEmoji is string && data.assignedMemberEmoji.size() >= 1 && data.assignedMemberEmoji.size() <= 16 &&
+             data.lastCompletedEpochMillis is int && data.lastCompletedEpochMillis >= 0 &&
+             data.lastCompletedByName is string && data.lastCompletedByName.size() <= 40 &&
+             data.completed is bool &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidUidList(data.memberUids);
+    }
+
     // --- COLLECTION RULES ---
 
     match /users/{userId} {
@@ -397,7 +414,7 @@ service cloud.firestore {
         allow create: if isSignedIn() &&
                          isValidId(itemId) &&
                          incoming().keys().hasAll(['familyId', 'name', 'quantity', 'unit', 'supermarket', 'priority', 'hasOffer', 'offerDetails', 'category', 'checked', 'addedByMemberName', 'notes', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['familyId', 'name', 'quantity', 'unit', 'supermarket', 'priority', 'hasOffer', 'offerDetails', 'category', 'checked', 'addedByMemberName', 'assignedMemberName', 'notes', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'name', 'quantity', 'unit', 'supermarket', 'priority', 'hasOffer', 'offerDetails', 'category', 'checked', 'addedByMemberName', 'assignedMemberName', 'notes', 'link', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
                          incoming().familyId == familyId &&
                          incoming().createdByUid == request.auth.uid &&
                          request.auth.uid in incoming().memberUids &&
@@ -417,7 +434,7 @@ service cloud.firestore {
                            (incoming().diff(existing()).affectedKeys().hasOnly(['checked', 'updatedAt'])) ||
                            (incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt'])) ||
                            (incoming().memberUids == existing().memberUids &&
-                            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'unit', 'supermarket', 'priority', 'hasOffer', 'offerDetails', 'category', 'checked', 'addedByMemberName', 'assignedMemberName', 'notes', 'updatedAt'])) ||
+                            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'quantity', 'unit', 'supermarket', 'priority', 'hasOffer', 'offerDetails', 'category', 'checked', 'addedByMemberName', 'assignedMemberName', 'notes', 'link', 'updatedAt'])) ||
                            (incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids &&
                             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
                          );
@@ -825,6 +842,40 @@ service cloud.firestore {
                          );
 
         allow delete: if isSignedIn() && isValidId(scheduleId) && isFamilyMemberDoc(familyId);
+      }
+
+      match /cleaningTasks/{cleaningTaskId} {
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+        allow get: if isSignedIn() && isValidId(cleaningTaskId) && (request.auth.uid in existing().memberUids || isFamilyMemberDoc(familyId));
+
+        allow create: if isSignedIn() &&
+                         isValidId(cleaningTaskId) &&
+                         incoming().keys().hasAll(['familyId', 'title', 'zone', 'zoneEmoji', 'frequencyDays', 'notes', 'assignedMemberName', 'assignedMemberEmoji', 'lastCompletedEpochMillis', 'lastCompletedByName', 'completed', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['familyId', 'title', 'zone', 'zoneEmoji', 'frequencyDays', 'notes', 'assignedMemberName', 'assignedMemberEmoji', 'lastCompletedEpochMillis', 'lastCompletedByName', 'completed', 'createdByUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                         incoming().familyId == familyId &&
+                         incoming().createdByUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidCleaningTask(incoming()) &&
+                         isFamilyMemberAfter(familyId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(cleaningTaskId) &&
+                         isValidCleaningTask(incoming()) &&
+                         incoming().familyId == existing().familyId &&
+                         incoming().createdByUid == existing().createdByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isFamilyMemberDoc(familyId) && (
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['lastCompletedEpochMillis', 'lastCompletedByName', 'completed', 'updatedAt'])) ||
+                           (incoming().memberUids == existing().memberUids &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'zone', 'zoneEmoji', 'frequencyDays', 'notes', 'assignedMemberName', 'assignedMemberEmoji', 'completed', 'updatedAt'])) ||
+                           (incoming().memberUids == get(/databases/$(database)/documents/families/$(familyId)).data.memberUids &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+                         );
+
+        allow delete: if isSignedIn() && isValidId(cleaningTaskId) && isFamilyMemberDoc(familyId);
       }
     }
   }

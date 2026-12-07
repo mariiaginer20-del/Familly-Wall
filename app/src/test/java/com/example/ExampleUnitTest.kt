@@ -1,5 +1,9 @@
 package com.example
 
+import com.example.data.model.CleaningFrequency
+import com.example.data.model.CleaningTask
+import com.example.data.model.CleaningUtils
+import com.example.data.model.CleaningZone
 import com.example.data.model.EventDateUtils
 import com.example.data.model.LinkUtils
 import com.example.data.model.LinkValidationResult
@@ -16,6 +20,7 @@ import com.example.data.model.WorkShiftUtils
 import com.example.data.model.formatReferenceLabel
 import com.example.ui.ShoppingItemDraft
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -234,5 +239,66 @@ class ExampleUnitTest {
     assertTrue(LinkUtils.isSafeHttpUrl("https://www.elcorteingles.es/producto"))
     assertEquals("elcorteingles.es", LinkUtils.displayLabel("https://www.elcorteingles.es/producto"))
     assertEquals("amazon.es", LinkUtils.displayLabel("amazon.es/dp/123"))
+
+    val shopWithLink = ShoppingItem(name = "Aceite", link = "https://www.carrefour.es/aceite")
+    assertEquals("https://www.carrefour.es/aceite", shopWithLink.link)
+    assertEquals("", ShoppingItemDraft(name = "Pan").link)
+  }
+
+  @Test
+  fun cleaningUtils_tracksCalendarRecurrenceDueDatesAndSorting() {
+    val dayOne = EventDateUtils.parseDateKeyNoonMillis("2026-12-01")!!
+    val dayTwo = EventDateUtils.parseDateKeyNoonMillis("2026-12-02")!!
+    val dayFour = EventDateUtils.parseDateKeyNoonMillis("2026-12-04")!!
+    val dayNine = EventDateUtils.parseDateKeyNoonMillis("2026-12-09")!!
+
+    val dailyDoneDayOne = CleaningTask(
+      id = "c1",
+      title = "Encimera",
+      zone = "Cocina",
+      frequencyDays = 1,
+      lastCompletedEpochMillis = dayOne,
+      lastCompletedByName = "Jose"
+    )
+    assertFalse(CleaningUtils.isDueNow(dailyDoneDayOne, dayOne))
+    assertEquals("Toca mañana", CleaningUtils.statusLabel(dailyDoneDayOne, dayOne))
+    assertEquals("Hoy por Jose", CleaningUtils.lastDoneLabel(dailyDoneDayOne, dayOne))
+
+    assertTrue(CleaningUtils.isDueNow(dailyDoneDayOne, dayTwo))
+    assertEquals(0, CleaningUtils.daysUntilDue(dailyDoneDayOne, dayTwo))
+    assertEquals("Toca hoy", CleaningUtils.statusLabel(dailyDoneDayOne, dayTwo))
+    assertEquals("Ayer por Jose", CleaningUtils.lastDoneLabel(dailyDoneDayOne, dayTwo))
+
+    assertTrue(CleaningUtils.isDueNow(dailyDoneDayOne, dayFour))
+    assertEquals(-2, CleaningUtils.daysUntilDue(dailyDoneDayOne, dayFour))
+    assertEquals("Atrasada 2 d", CleaningUtils.statusLabel(dailyDoneDayOne, dayFour))
+
+    val weeklyDoneDayTwo = CleaningTask(
+      id = "c2",
+      title = "Baño",
+      zone = "Baño",
+      frequencyDays = 7,
+      lastCompletedEpochMillis = dayTwo,
+      lastCompletedByName = "Maria"
+    )
+    assertFalse(CleaningUtils.isDueNow(weeklyDoneDayTwo, dayFour))
+    assertEquals(5, CleaningUtils.daysUntilDue(weeklyDoneDayTwo, dayFour))
+    assertEquals("En 5 días", CleaningUtils.statusLabel(weeklyDoneDayTwo, dayFour))
+    assertTrue(CleaningUtils.isDueNow(weeklyDoneDayTwo, dayNine))
+
+    val punctualPending = CleaningTask(id = "c3", title = "Limpiar horno", zone = "Cocina", frequencyDays = 0, completed = false)
+    val punctualDone = CleaningTask(id = "c4", title = "Cristales", zone = "Salón", frequencyDays = 0, completed = true)
+    assertTrue(CleaningUtils.isDueNow(punctualPending, dayFour))
+    assertEquals("Pendiente", CleaningUtils.statusLabel(punctualPending, dayFour))
+    assertFalse(CleaningUtils.isDueNow(punctualDone, dayFour))
+    assertEquals("Completada", CleaningUtils.statusLabel(punctualDone, dayFour))
+
+    val sorted = CleaningUtils.sortForDisplay(listOf(weeklyDoneDayTwo, punctualDone, dailyDoneDayOne, punctualPending), dayFour)
+    assertEquals(listOf("c1", "c3", "c2", "c4"), sorted.map { it.id })
+
+    assertEquals(CleaningZone.BANO, CleaningZone.fromString("baño"))
+    assertEquals(CleaningZone.GENERAL, CleaningZone.fromString("desconocida"))
+    assertEquals(CleaningFrequency.SEMANAL, CleaningFrequency.fromDays(7))
+    assertEquals(CleaningFrequency.PUNTUAL, CleaningFrequency.fromDays(0))
   }
 }

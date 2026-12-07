@@ -64,6 +64,7 @@ data class ShoppingItem(
     val addedByMemberName: String = "Familia",
     val assignedMemberName: String = "Todos",
     val notes: String = "",
+    val link: String = "",
     val createdByUid: String = "",
     val memberUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -294,3 +295,25 @@ data class WorkSchedule(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class CleaningTask(
+    @DocumentId val id: String = "",
+    val familyId: String = "",
+    val title: String = "",
+    val zone: String = "General",
+    val zoneEmoji: String = "✨",
+    val frequencyDays: Int = 7,
+    val notes: String = "",
+    val assignedMemberName: String = "Todos",
+    val assignedMemberEmoji: String = "👨‍👩‍👧‍👦",
+    val lastCompletedEpochMillis: Long = 0L,
+    val lastCompletedByName: String = "",
+    val completed: Boolean = false,
+    val createdByUid: String = "",
+    val memberUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+

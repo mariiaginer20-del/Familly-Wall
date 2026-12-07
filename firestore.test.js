@@ -292,7 +292,9 @@ test("Shopping items, tasks, custom lists, calendar events, meal plans, recipes 
     })
   );
   await assertSucceeds(shopRef.update({ checked: true, updatedAt: past() }));
-  await assertSucceeds(shopRef.update({ name: "Leche semidesnatada", quantity: 3, assignedMemberName: "Todos", updatedAt: past() }));
+  await assertSucceeds(shopRef.update({ name: "Leche semidesnatada", quantity: 3, assignedMemberName: "Todos", link: "https://www.carrefour.es/supermercado/leche", updatedAt: past() }));
+  await assertFails(shopRef.update({ link: "javascript:alert(1)", updatedAt: past() }));
+  await assertFails(shopRef.update({ link: "https://carrefour.es/" + "x".repeat(500), updatedAt: past() }));
   // Reject ghost field
   await assertFails(shopRef.update({ ghost: true, updatedAt: past() }));
 
@@ -642,4 +644,54 @@ test("Shopping items, tasks, custom lists, calendar events, meal plans, recipes 
   await assertFails(macroIngRef.update({ referenceQuantity: 0, updatedAt: past() }));
   await assertFails(eveDb.collection("families").doc("fam_1").collection("macroIngredients").doc("ing_salmon").delete());
   await assertSucceeds(macroIngRef.delete());
+
+  // 7. CleaningTasks CRUD, completion toggle, validation, and outsider denial
+  const cleanRef = aliceDb.collection("families").doc("fam_1").collection("cleaningTasks").doc("clean_1");
+  await assertSucceeds(
+    cleanRef.set({
+      familyId: "fam_1",
+      title: "Limpiar encimera y placa",
+      zone: "Cocina",
+      zoneEmoji: "🍳",
+      frequencyDays: 1,
+      notes: "Usar desengrasante suave",
+      assignedMemberName: "Todos",
+      assignedMemberEmoji: "👨‍👩‍👧‍👦",
+      lastCompletedEpochMillis: 0,
+      lastCompletedByName: "",
+      completed: false,
+      createdByUid: ALICE_UID,
+      memberUids: [ALICE_UID],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    cleanRef.update({
+      lastCompletedEpochMillis: Date.now(),
+      lastCompletedByName: "Alice",
+      completed: true,
+      updatedAt: past(),
+    })
+  );
+  await assertSucceeds(
+    cleanRef.update({
+      title: "Limpiar cocina completa",
+      zone: "Cocina",
+      zoneEmoji: "🍳",
+      frequencyDays: 3,
+      notes: "Incluir fregadero",
+      assignedMemberName: "Alice",
+      assignedMemberEmoji: "👩",
+      completed: false,
+      updatedAt: past(),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("families").doc("fam_1").collection("cleaningTasks").where("memberUids", "array-contains", ALICE_UID).get()
+  );
+  await assertFails(cleanRef.update({ frequencyDays: -2, updatedAt: past() }));
+  await assertFails(eveDb.collection("families").doc("fam_1").collection("cleaningTasks").doc("clean_1").get());
+  await assertFails(eveDb.collection("families").doc("fam_1").collection("cleaningTasks").doc("clean_1").delete());
+  await assertSucceeds(cleanRef.delete());
 });

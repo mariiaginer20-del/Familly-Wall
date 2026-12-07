@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.ShoppingCart
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.CleaningUtils
 import com.example.data.model.MealType
 import com.example.data.model.formatSpanSummary
 import com.example.data.preferences.AppDesignStyle
@@ -81,6 +83,7 @@ fun HomeScreen(
 ) {
     val events by viewModel.allEvents.collectAsStateWithLifecycle()
     val tasks by viewModel.allTasks.collectAsStateWithLifecycle()
+    val cleaningTasks by viewModel.allCleaningTasks.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.rawShoppingItems.collectAsStateWithLifecycle()
     val customLists by viewModel.customLists.collectAsStateWithLifecycle()
     val customListItems by viewModel.customListItems.collectAsStateWithLifecycle()
@@ -94,6 +97,7 @@ fun HomeScreen(
     val olivaFedToday = olivaStatus != null && olivaStatus?.fed == true && olivaStatus?.dateKey == todayDateKey
 
     val pendingTasks = tasks.filter { !it.completed }
+    val dueCleaning = cleaningTasks.filter { CleaningUtils.isDueNow(it) }
     val pendingShopping = shoppingItems.filter { !it.checked }
     val urgentShopping = pendingShopping.filter { it.priority == "URGENTE" || it.priority == "CLUB" }
     val nextEvent = events.firstOrNull()
@@ -237,6 +241,70 @@ fun HomeScreen(
                 isDark = isDark,
                 onToggle = { viewModel.toggleOlivaFedToday(olivaFedToday) }
             )
+        }
+
+        // Cleaning Routine Quick Access Card
+        item {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable { viewModel.openCleaningSection() }
+                    .testTag("home_cleaning_card"),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.CleaningServices,
+                                contentDescription = "Limpieza del hogar",
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Limpieza del hogar",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = when {
+                                cleaningTasks.isEmpty() -> "Organiza las zonas y rutinas de casa"
+                                dueCleaning.isEmpty() -> "Todas las zonas al día"
+                                dueCleaning.size == 1 -> "1 tarea pendiente hoy (${dueCleaning.first().zone})"
+                                else -> "${dueCleaning.size} tareas pendientes de limpieza"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                        contentDescription = "Ir a limpieza",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
 
         // Next Upcoming Event

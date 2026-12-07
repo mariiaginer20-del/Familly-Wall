@@ -21,14 +21,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CategoryScope
@@ -55,6 +59,8 @@ import com.example.data.model.DefaultCategories
 import com.example.data.model.FamilyCategory
 import com.example.data.model.FamilyMember
 import com.example.data.model.ItemPriority
+import com.example.data.model.LinkUtils
+import com.example.data.model.LinkValidationResult
 import com.example.data.model.ProductHistoryEntry
 import com.example.data.model.ShoppingItem
 import com.example.data.model.ShoppingOfferPresets
@@ -115,6 +121,10 @@ fun AddShoppingItemDialog(
         mutableStateOf(initialItem?.assignedMemberName?.takeIf { it.isNotBlank() } ?: "Todos")
     }
     var notes by remember(initialItem) { mutableStateOf(initialItem?.notes ?: "") }
+    var link by remember(initialItem) { mutableStateOf(initialItem?.link ?: "") }
+
+    val linkValidation = remember(link) { LinkUtils.validateAndNormalize(link) }
+    val linkError = (linkValidation as? LinkValidationResult.Invalid)?.errorMessage
 
     val units = listOf("ud", "kg", "g", "L", "pack", "bote")
 
@@ -565,12 +575,46 @@ fun AddShoppingItemDialog(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it },
+                    label = { Text("Enlace (opcional)") },
+                    placeholder = { Text("https://...") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = null
+                        )
+                    },
+                    trailingIcon = {
+                        if (link.isNotEmpty()) {
+                            IconButton(onClick = { link = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Borrar enlace"
+                                )
+                            }
+                        }
+                    },
+                    isError = linkError != null,
+                    supportingText = {
+                        Text(linkError ?: "URL del producto o página del supermercado")
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("shopping_link_input")
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.isNotBlank()) {
+                    if (name.isNotBlank() && linkError == null) {
                         onSave(
                             ShoppingItemDraft(
                                 name = name,
@@ -583,12 +627,13 @@ fun AddShoppingItemDialog(
                                 category = category,
                                 addedByMemberName = addedBy,
                                 assignedMemberName = assignedMemberName,
-                                notes = notes
+                                notes = notes,
+                                link = link
                             )
                         )
                     }
                 },
-                enabled = name.isNotBlank(),
+                enabled = name.isNotBlank() && linkError == null,
                 modifier = Modifier.testTag("save_shopping_item_button")
             ) {
                 Text(if (initialItem == null) "Añadir a la lista" else "Guardar cambios")

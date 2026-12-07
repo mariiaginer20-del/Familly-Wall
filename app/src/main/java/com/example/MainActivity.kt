@@ -74,6 +74,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.model.CategoryScope
+import com.example.data.model.CleaningUtils
 import com.example.data.preferences.AppDesignStyle
 import com.example.data.preferences.AppearanceSettings
 import com.example.data.preferences.ThemeDarkMode
@@ -87,6 +88,7 @@ import com.example.ui.auth.authStateFlow
 import com.example.ui.auth.signOutWithCleanup
 import com.example.ui.components.FamilyHeader
 import com.example.ui.dialogs.AddCalendarEventDialog
+import com.example.ui.dialogs.AddCleaningTaskDialog
 import com.example.ui.dialogs.AddRecipeDialog
 import com.example.ui.dialogs.AddShoppingItemDialog
 import com.example.ui.dialogs.AddTaskDialog
@@ -307,6 +309,7 @@ fun MainApp(
     val selectedMember by viewModel.selectedMemberFilter.collectAsStateWithLifecycle()
     val events by viewModel.allEvents.collectAsStateWithLifecycle()
     val tasks by viewModel.allTasks.collectAsStateWithLifecycle()
+    val cleaningTasks by viewModel.allCleaningTasks.collectAsStateWithLifecycle()
     val shoppingItems by viewModel.rawShoppingItems.collectAsStateWithLifecycle()
     val allCategories by viewModel.allCategories.collectAsStateWithLifecycle()
     val productHistory by viewModel.productHistory.collectAsStateWithLifecycle()
@@ -318,6 +321,8 @@ fun MainApp(
     val editingEvent by viewModel.editingEvent.collectAsStateWithLifecycle()
     val showAddTask by viewModel.showAddTaskDialog.collectAsStateWithLifecycle()
     val editingTask by viewModel.editingTask.collectAsStateWithLifecycle()
+    val showAddCleaning by viewModel.showAddCleaningDialog.collectAsStateWithLifecycle()
+    val editingCleaningTask by viewModel.editingCleaningTask.collectAsStateWithLifecycle()
     val showAddRecipe by viewModel.showAddRecipeDialog.collectAsStateWithLifecycle()
     val prefillRecipeDraft by viewModel.prefillRecipeDraft.collectAsStateWithLifecycle()
     val selectedDateMillis by viewModel.selectedCalendarDateMillis.collectAsStateWithLifecycle()
@@ -498,7 +503,8 @@ fun MainApp(
                         modifier = Modifier.testTag("nav_tab_calendar")
                     )
 
-                    val pendingTasksCount = tasks.count { !it.completed }
+                    val pendingTasksCount = tasks.count { !it.completed } +
+                        cleaningTasks.count { CleaningUtils.isDueNow(it) }
                     NavigationBarItem(
                         selected = currentTab == MainTab.TASKS,
                         onClick = { viewModel.selectTab(MainTab.TASKS) },
@@ -727,6 +733,18 @@ fun MainApp(
             onSave = { draft ->
                 viewModel.saveTask(draft, editingTask)
                 viewModel.setShowAddTaskDialog(false)
+            }
+        )
+    }
+
+    if (showAddCleaning) {
+        AddCleaningTaskDialog(
+            members = members,
+            initialTask = editingCleaningTask,
+            onDismiss = { viewModel.setShowAddCleaningDialog(false) },
+            onSave = { draft ->
+                viewModel.saveCleaningTask(draft, editingCleaningTask)
+                viewModel.setShowAddCleaningDialog(false)
             }
         )
     }

@@ -610,6 +610,7 @@ fun ShoppingScreen(
                                                     onQtyChange = { delta ->
                                                         viewModel.updateShoppingItemQuantity(item, item.quantity + delta)
                                                     },
+                                                    onOpenLink = { url -> openItemLink(url) },
                                                     onDelete = { viewModel.deleteShoppingItem(item) }
                                                 )
                                                 if (index < group.items.lastIndex) {
@@ -977,8 +978,10 @@ fun ShoppingItemRow(
     onToggle: () -> Unit,
     onEdit: () -> Unit,
     onQtyChange: (Double) -> Unit,
+    onOpenLink: (String) -> Unit,
     onDelete: () -> Unit
 ) {
+    val hasValidLink = remember(item.link) { LinkUtils.validateAndNormalize(item.link) is LinkValidationResult.Valid }
     val normalizedSuper = Supermarket.fromString(item.supermarket)
     val superColor = when (normalizedSuper) {
         Supermarket.MERCADONA -> if (isDark) Color(0xFF4ADE80) else ColorMercadona
@@ -1108,6 +1111,43 @@ fun ShoppingItemRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (hasValidLink) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Surface(
+                    onClick = { onOpenLink(item.link) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    modifier = Modifier.testTag("shopping_item_link_${item.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Link,
+                            contentDescription = "Abrir enlace",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = LinkUtils.displayLabel(item.link),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.OpenInNew,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(3.dp))

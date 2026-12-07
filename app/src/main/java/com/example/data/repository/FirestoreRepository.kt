@@ -5,6 +5,8 @@ import android.util.Log
 import com.example.R
 import com.example.data.model.CalendarEvent
 import com.example.data.model.CategoryScope
+import com.example.data.model.CleaningTask
+import com.example.data.model.CleaningUtils
 import com.example.data.model.CustomList
 import com.example.data.model.CustomListItem
 import com.example.data.model.DefaultCategories
@@ -511,6 +513,7 @@ class FirestoreRepository(
             "customListItems",
             "calendarEvents",
             "tasks",
+            "cleaningTasks",
             "mealPlans",
             "recipes",
             "categories",
@@ -623,6 +626,7 @@ class FirestoreRepository(
                     "addedByMemberName" to item.addedByMemberName.trim().take(40),
                     "assignedMemberName" to item.assignedMemberName.trim().ifBlank { "Todos" }.take(40),
                     "notes" to item.notes.trim().take(300),
+                    "link" to item.link.trim().take(500),
                     "createdByUid" to uid,
                     "memberUids" to memberUids,
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -657,6 +661,7 @@ class FirestoreRepository(
                     "addedByMemberName" to item.addedByMemberName.trim().take(40),
                     "assignedMemberName" to item.assignedMemberName.trim().ifBlank { "Todos" }.take(40),
                     "notes" to item.notes.trim().take(300),
+                    "link" to item.link.trim().take(500),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -772,6 +777,7 @@ class FirestoreRepository(
                             "addedByMemberName" to addedByMemberName.take(40),
                             "assignedMemberName" to "Todos",
                             "notes" to "Para: $recipeTitle".take(300),
+                            "link" to "",
                             "createdByUid" to uid,
                             "memberUids" to memberUids,
                             "createdAt" to FieldValue.serverTimestamp(),
@@ -1994,6 +2000,182 @@ class FirestoreRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- CLEANING TASKS ---
+
+    fun observeCleaningTasks(familyId: String): Flow<List<CleaningTask>> =
+        observeCollection(familyId, "cleaningTasks", CleaningTask::class.java)
+
+    suspend fun addCleaningTask(
+        familyId: String,
+        memberUids: List<String>,
+        task: CleaningTask
+    ): Result<Unit> {
+        val docRef = db.collection("families").document(familyId).collection("cleaningTasks").document()
+        return try {
+            val uid = requireUserId()
+            docRef.set(
+                mapOf(
+                    "familyId" to familyId,
+                    "title" to task.title.trim().take(120),
+                    "zone" to task.zone.trim().ifBlank { "General" }.take(40),
+                    "zoneEmoji" to task.zoneEmoji.trim().ifBlank { "✨" }.take(16),
+                    "frequencyDays" to task.frequencyDays.coerceIn(0, 365),
+                    "notes" to task.notes.trim().take(300),
+                    "assignedMemberName" to task.assignedMemberName.trim().ifBlank { "Todos" }.take(40),
+                    "assignedMemberEmoji" to task.assignedMemberEmoji.trim().ifBlank { "👨‍👩‍👧‍👦" }.take(16),
+                    "lastCompletedEpochMillis" to task.lastCompletedEpochMillis.coerceAtLeast(0L),
+                    "lastCompletedByName" to task.lastCompletedByName.trim().take(40),
+                    "completed" to task.completed,
+                    "createdByUid" to uid,
+                    "memberUids" to memberUids,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCleaningTask(familyId: String, task: CleaningTask): Result<Unit> {
+        val docRef = db.collection("families").document(familyId).collection("cleaningTasks").document(task.id)
+        return try {
+            requireUserId()
+            require(task.id.isNotBlank())
+            docRef.update(
+                mapOf(
+                    "title" to task.title.trim().take(120),
+                    "zone" to task.zone.trim().ifBlank { "General" }.take(40),
+                    "zoneEmoji" to task.zoneEmoji.trim().ifBlank { "✨" }.take(16),
+                    "frequencyDays" to task.frequencyDays.coerceIn(0, 365),
+                    "notes" to task.notes.trim().take(300),
+                    "assignedMemberName" to task.assignedMemberName.trim().ifBlank { "Todos" }.take(40),
+                    "assignedMemberEmoji" to task.assignedMemberEmoji.trim().ifBlank { "👨‍👩‍👧‍👦" }.take(16),
+                    "completed" to task.completed,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setCleaningTaskCompletion(
+        familyId: String,
+        taskId: String,
+        lastCompletedEpochMillis: Long,
+        lastCompletedByName: String,
+        completed: Boolean
+    ): Result<Unit> {
+        val docRef = db.collection("families").document(familyId).collection("cleaningTasks").document(taskId)
+        return try {
+            requireUserId()
+            docRef.update(
+                mapOf(
+                    "lastCompletedEpochMillis" to lastCompletedEpochMillis.coerceAtLeast(0L),
+                    "lastCompletedByName" to lastCompletedByName.trim().take(40),
+                    "completed" to completed,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCleaningTask(familyId: String, taskId: String): Result<Unit> {
+        val docRef = db.collection("families").document(familyId).collection("cleaningTasks").document(taskId)
+        return try {
+            requireUserId()
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCompletedPunctualCleaningTasks(
+        familyId: String,
+        tasks: List<CleaningTask>
+    ): Result<Int> {
+        val toDelete = tasks.filter { it.frequencyDays <= 0 && it.completed && it.id.isNotBlank() }
+        if (toDelete.isEmpty()) return Result.success(0)
+        return try {
+            requireUserId()
+            toDelete.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { t ->
+                    batch.delete(
+                        db.collection("families").document(familyId).collection("cleaningTasks").document(t.id)
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(toDelete.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "families/$familyId/cleaningTasks")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addStarterCleaningTasks(
+        familyId: String,
+        memberUids: List<String>
+    ): Result<Int> {
+        val templates = CleaningUtils.starterTemplates
+        return try {
+            val uid = requireUserId()
+            val batch = db.batch()
+            templates.forEach { tpl ->
+                val docRef = db.collection("families").document(familyId).collection("cleaningTasks").document()
+                batch.set(
+                    docRef,
+                    mapOf(
+                        "familyId" to familyId,
+                        "title" to tpl.title.take(120),
+                        "zone" to tpl.zone.displayName.take(40),
+                        "zoneEmoji" to tpl.zone.emoji.take(16),
+                        "frequencyDays" to tpl.frequency.days,
+                        "notes" to tpl.notes.take(300),
+                        "assignedMemberName" to "Todos",
+                        "assignedMemberEmoji" to "👨‍👩‍👧‍👦",
+                        "lastCompletedEpochMillis" to 0L,
+                        "lastCompletedByName" to "",
+                        "completed" to false,
+                        "createdByUid" to uid,
+                        "memberUids" to memberUids,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(templates.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "families/$familyId/cleaningTasks")
             Result.failure(e)
         }
     }

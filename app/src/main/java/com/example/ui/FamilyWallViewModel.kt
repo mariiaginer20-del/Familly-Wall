@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.CalendarEvent
 import com.example.data.model.CategoryScope
+import com.example.data.model.CleaningTask
+import com.example.data.model.CleaningUtils
+import com.example.data.model.CleaningZone
 import com.example.data.model.CustomList
 import com.example.data.model.CustomListItem
 import com.example.data.model.EventDateUtils
@@ -84,7 +87,8 @@ data class ShoppingItemDraft(
     val category: String = "Despensa",
     val addedByMemberName: String = "Familia",
     val assignedMemberName: String = "Todos",
-    val notes: String = ""
+    val notes: String = "",
+    val link: String = ""
 )
 
 data class CalendarEventDraft(
@@ -134,6 +138,16 @@ data class CustomListItemDraft(
     val notes: String = "",
     val link: String = "",
     val assignedMemberName: String = "Todos"
+)
+
+data class CleaningTaskDraft(
+    val title: String = "",
+    val zone: String = CleaningZone.GENERAL.displayName,
+    val zoneEmoji: String = CleaningZone.GENERAL.emoji,
+    val frequencyDays: Int = 7,
+    val notes: String = "",
+    val assignedMemberName: String = "Todos",
+    val assignedMemberEmoji: String = "👨‍👩‍👧‍👦"
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -470,6 +484,14 @@ class FamilyWallViewModel(
     val currentTab: StateFlow<MainTab> = _currentTab.asStateFlow()
     fun selectTab(tab: MainTab) { _currentTab.value = tab }
 
+    private val _tasksSubTab = MutableStateFlow(0) // 0 = Tareas, 1 = Limpieza
+    val tasksSubTab: StateFlow<Int> = _tasksSubTab.asStateFlow()
+    fun selectTasksSubTab(subTab: Int) { _tasksSubTab.value = subTab.coerceIn(0, 1) }
+    fun openCleaningSection() {
+        _tasksSubTab.value = 1
+        _currentTab.value = MainTab.TASKS
+    }
+
     // Member Filter
     private val _selectedMemberFilter = MutableStateFlow("Todos")
     val selectedMemberFilter: StateFlow<String> = _selectedMemberFilter.asStateFlow()
@@ -530,6 +552,20 @@ class FamilyWallViewModel(
     fun startEditingTask(task: FamilyTask) {
         _editingTask.value = task
         _showAddTaskDialog.value = true
+    }
+
+    private val _showAddCleaningDialog = MutableStateFlow(false)
+    val showAddCleaningDialog: StateFlow<Boolean> = _showAddCleaningDialog.asStateFlow()
+    fun setShowAddCleaningDialog(show: Boolean) {
+        _showAddCleaningDialog.value = show
+        if (!show) _editingCleaningTask.value = null
+    }
+
+    private val _editingCleaningTask = MutableStateFlow<CleaningTask?>(null)
+    val editingCleaningTask: StateFlow<CleaningTask?> = _editingCleaningTask.asStateFlow()
+    fun startEditingCleaningTask(task: CleaningTask) {
+        _editingCleaningTask.value = task
+        _showAddCleaningDialog.value = true
     }
 
     private val _showAddRecipeDialog = MutableStateFlow(false)
@@ -630,6 +666,18 @@ class FamilyWallViewModel(
         scoped.sortedWith(compareBy<FamilyTask> { it.completed }.thenByDescending { it.createdAt?.seconds ?: 0L })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
+    val allCleaningTasks: StateFlow<List<CleaningTask>> =
+        observeFamilySubcollection("limpieza") { repository.observeCleaningTasks(it) }
+
+    val filteredCleaningTasks: StateFlow<List<CleaningTask>> = combine(
+        allCleaningTasks,
+        _selectedMemberFilter
+    ) { tasks, member ->
+        val scoped = if (member == "Todos") tasks
+        else tasks.filter { it.assignedMemberName == member || it.assignedMemberName == "Todos" || it.assignedMemberName == "Cualquiera" }
+        CleaningUtils.sortForDisplay(scoped)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
+
     val allMealPlans: StateFlow<List<MealPlan>> =
         observeFamilySubcollection("comidas") { repository.observeMealPlans(it) }
 
@@ -713,6 +761,14 @@ class FamilyWallViewModel(
 
     fun saveShoppingItem(draft: ShoppingItemDraft, editing: ShoppingItem?) {
         val fam = currentFamily() ?: return
+        val normalizedLink = when (val result = LinkUtils.validateAndNormalize(draft.link)) {
+            LinkValidationResult.Empty -> ""
+            is LinkValidationResult.Valid -> result.normalizedUrl
+            is LinkValidationResult.Invalid -> {
+                emitMessage(result.errorMessage)
+                return
+            }
+        }
         viewModelScope.launch {
             if (editing == null) {
                 val item = ShoppingItem(
@@ -728,7 +784,8 @@ class FamilyWallViewModel(
                     checked = false,
                     addedByMemberName = draft.addedByMemberName,
                     assignedMemberName = draft.assignedMemberName,
-                    notes = draft.notes.trim()
+                    notes = draft.notes.trim(),
+                    link = normalizedLink
                 )
                 repository.addShoppingItem(fam.id, fam.memberUids, item)
                     .onSuccess {
@@ -755,7 +812,8 @@ class FamilyWallViewModel(
                     category = draft.category,
                     addedByMemberName = draft.addedByMemberName,
                     assignedMemberName = draft.assignedMemberName,
-                    notes = draft.notes.trim()
+                    notes = draft.notes.trim(),
+                    link = normalizedLink
                 )
                 repository.updateShoppingItem(fam.id, updated)
                     .onSuccess {
@@ -1032,6 +1090,114 @@ class FamilyWallViewModel(
                     }
                 }
                 .onFailure { emitMessage("No se pudieron limpiar las tareas completadas") }
+        }
+    }
+
+    // --- CLEANING TASKS ACTIONS ---
+
+    fun saveCleaningTask(draft: CleaningTaskDraft, editing: CleaningTask?) {
+        val fam = currentFamily() ?: return
+        val cleanTitle = draft.title.trim()
+        if (cleanTitle.isBlank()) return
+        viewModelScope.launch {
+            if (editing == null) {
+                val task = CleaningTask(
+                    familyId = fam.id,
+                    title = cleanTitle,
+                    zone = draft.zone,
+                    zoneEmoji = draft.zoneEmoji,
+                    frequencyDays = draft.frequencyDays,
+                    notes = draft.notes.trim(),
+                    assignedMemberName = draft.assignedMemberName,
+                    assignedMemberEmoji = draft.assignedMemberEmoji
+                )
+                repository.addCleaningTask(fam.id, fam.memberUids, task)
+                    .onSuccess { emitMessage("Limpieza '$cleanTitle' añadida") }
+                    .onFailure { emitMessage("No se pudo añadir la tarea de limpieza") }
+            } else {
+                val updated = editing.copy(
+                    title = cleanTitle,
+                    zone = draft.zone,
+                    zoneEmoji = draft.zoneEmoji,
+                    frequencyDays = draft.frequencyDays,
+                    notes = draft.notes.trim(),
+                    assignedMemberName = draft.assignedMemberName,
+                    assignedMemberEmoji = draft.assignedMemberEmoji
+                )
+                repository.updateCleaningTask(fam.id, updated)
+                    .onSuccess { emitMessage("Limpieza actualizada") }
+                    .onFailure { emitMessage("No se pudo actualizar la tarea de limpieza") }
+            }
+        }
+    }
+
+    fun toggleCleaningTaskDone(task: CleaningTask) {
+        val fam = currentFamily() ?: return
+        val currentlyDue = CleaningUtils.isDueNow(task)
+        viewModelScope.launch {
+            if (currentlyDue) {
+                val byName = currentMemberDisplayName()
+                val now = System.currentTimeMillis()
+                repository.setCleaningTaskCompletion(
+                    familyId = fam.id,
+                    taskId = task.id,
+                    lastCompletedEpochMillis = now,
+                    lastCompletedByName = byName,
+                    completed = true
+                ).onSuccess {
+                    emitMessage("¡'${task.title}' hecha!")
+                }.onFailure {
+                    emitMessage("No se pudo marcar como hecha")
+                }
+            } else {
+                repository.setCleaningTaskCompletion(
+                    familyId = fam.id,
+                    taskId = task.id,
+                    lastCompletedEpochMillis = 0L,
+                    lastCompletedByName = "",
+                    completed = false
+                ).onSuccess {
+                    emitMessage("'${task.title}' marcada como pendiente")
+                }.onFailure {
+                    emitMessage("No se pudo actualizar el estado")
+                }
+            }
+        }
+    }
+
+    fun deleteCleaningTask(task: CleaningTask) {
+        val fam = currentFamily() ?: return
+        viewModelScope.launch {
+            repository.deleteCleaningTask(fam.id, task.id)
+                .onFailure { emitMessage("No se pudo eliminar la tarea de limpieza") }
+        }
+    }
+
+    fun clearCompletedPunctualCleaningTasks() {
+        val fam = currentFamily() ?: return
+        val completedPunctual = filteredCleaningTasks.value.filter { it.frequencyDays <= 0 && it.completed }
+        if (completedPunctual.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteCompletedPunctualCleaningTasks(fam.id, completedPunctual)
+                .onSuccess { count ->
+                    if (count > 0) {
+                        emitMessage(
+                            if (count == 1) "1 limpieza puntual eliminada"
+                            else "$count limpiezas puntuales eliminadas"
+                        )
+                    }
+                }
+                .onFailure { emitMessage("No se pudieron limpiar las completadas") }
+        }
+    }
+
+    fun loadStarterCleaningTasks() {
+        val fam = currentFamily() ?: return
+        if (allCleaningTasks.value.isNotEmpty()) return
+        viewModelScope.launch {
+            repository.addStarterCleaningTasks(fam.id, fam.memberUids)
+                .onSuccess { count -> emitMessage("$count tareas de limpieza sugeridas añadidas") }
+                .onFailure { emitMessage("No se pudieron cargar las tareas sugeridas") }
         }
     }
 

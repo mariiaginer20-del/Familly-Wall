@@ -77,6 +77,7 @@
         "addedByMemberName": { "type": "string" },
         "assignedMemberName": { "type": "string" },
         "notes": { "type": "string" },
+        "link": { "type": "string" },
         "createdByUid": { "type": "string" },
         "memberUids": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -332,6 +333,29 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["familyId", "personName", "anchorMondayKey", "anchorShift", "enabled", "createdByUid", "memberUids", "createdAt", "updatedAt"]
+    },
+    "CleaningTask": {
+      "title": "CleaningTask",
+      "description": "Household cleaning chore organized by zone, cadence in days, and family member.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string" },
+        "title": { "type": "string" },
+        "zone": { "type": "string" },
+        "zoneEmoji": { "type": "string" },
+        "frequencyDays": { "type": "integer" },
+        "notes": { "type": "string" },
+        "assignedMemberName": { "type": "string" },
+        "assignedMemberEmoji": { "type": "string" },
+        "lastCompletedEpochMillis": { "type": "integer" },
+        "lastCompletedByName": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["familyId", "title", "zone", "zoneEmoji", "frequencyDays", "notes", "assignedMemberName", "assignedMemberEmoji", "lastCompletedEpochMillis", "lastCompletedByName", "completed", "createdByUid", "memberUids", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -402,6 +426,10 @@
     "/families/{familyId}/workSchedules/{scheduleId}": {
       "schema": { "$ref": "#/entities/WorkSchedule" },
       "description": "Alternating weekly rotating shift schedule (M/T) for calendar display."
+    },
+    "/families/{familyId}/cleaningTasks/{cleaningTaskId}": {
+      "schema": { "$ref": "#/entities/CleaningTask" },
+      "description": "Shared household cleaning tasks by room/zone with recurrence cycle."
     }
   }
 }

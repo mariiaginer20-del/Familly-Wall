@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CategoryScope
+import com.example.data.model.CleaningUtils
 import com.example.data.model.EventReminderOptions
 import com.example.data.model.FamilyTask
 import com.example.data.preferences.AppDesignStyle
@@ -72,6 +73,8 @@ fun TasksScreen(
     modifier: Modifier = Modifier
 ) {
     val tasks by viewModel.filteredTasks.collectAsStateWithLifecycle()
+    val cleaningTasks by viewModel.filteredCleaningTasks.collectAsStateWithLifecycle()
+    val selectedSubTab by viewModel.tasksSubTab.collectAsStateWithLifecycle()
     val selectedMember by viewModel.selectedMemberFilter.collectAsStateWithLifecycle()
 
     val isBento = LocalDesignStyle.current == AppDesignStyle.NORDIC_BENTO
@@ -87,6 +90,8 @@ fun TasksScreen(
 
     val totalCount = tasks.size
     val completedCount = tasks.count { it.completed }
+    val pendingTasksCount = totalCount - completedCount
+    val dueCleaningCount = cleaningTasks.count { CleaningUtils.isDueNow(it) }
     val progress = if (totalCount > 0) completedCount.toFloat() / totalCount.toFloat() else 0f
 
     Box(
@@ -100,6 +105,83 @@ fun TasksScreen(
                 .padding(horizontal = 20.dp)
         ) {
             Spacer(modifier = Modifier.height(16.dp))
+
+            // Top Segmented Switcher: Tareas vs Limpieza
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val isTasks = selectedSubTab == 0
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isTasks) MaterialTheme.colorScheme.surface else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { viewModel.selectTasksSubTab(0) }
+                            .testTag("subtab_tasks")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = "Tareas ($pendingTasksCount)",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (isTasks) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (isTasks) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (!isTasks) MaterialTheme.colorScheme.surface else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { viewModel.selectTasksSubTab(1) }
+                            .testTag("subtab_cleaning")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(vertical = 9.dp)
+                        ) {
+                            Text(
+                                text = "Limpieza ($dueCleaningCount)",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (!isTasks) FontWeight.Bold else FontWeight.Medium
+                                ),
+                                color = if (!isTasks) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (selectedSubTab == 1) {
+                CleaningSection(
+                    tasks = cleaningTasks,
+                    selectedMember = selectedMember,
+                    isBento = isBento,
+                    onToggleDone = { viewModel.toggleCleaningTaskDone(it) },
+                    onEdit = { viewModel.startEditingCleaningTask(it) },
+                    onDelete = { viewModel.deleteCleaningTask(it) },
+                    onClearCompletedPunctual = { viewModel.clearCompletedPunctualCleaningTasks() },
+                    onLoadStarters = { viewModel.loadStarterCleaningTasks() },
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -322,18 +404,27 @@ fun TasksScreen(
                     }
                 }
             }
+            }
         }
 
         ExtendedFloatingActionButton(
-            onClick = { viewModel.setShowAddTaskDialog(true) },
+            onClick = {
+                if (selectedSubTab == 0) viewModel.setShowAddTaskDialog(true)
+                else viewModel.setShowAddCleaningDialog(true)
+            },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             icon = { Icon(Icons.Default.Add, contentDescription = null) },
-            text = { Text("Nueva tarea", style = MaterialTheme.typography.labelLarge) },
+            text = {
+                Text(
+                    text = if (selectedSubTab == 0) "Nueva tarea" else "Nueva limpieza",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(20.dp)
-                .testTag("add_task_fab")
+                .testTag(if (selectedSubTab == 0) "add_task_fab" else "add_cleaning_task_fab")
         )
     }
 }
